@@ -28,6 +28,7 @@ struct Entity {
   std::string action;    // what a thermostat is doing: heating, cooling, idle...
   float now = NAN, set = NAN, min = NAN, max = NAN, step = NAN;  // thermostat, in Home Assistant's unit
   bool color = false, white = false, dimmable = false;
+  int coldest = 6500, warmest = 2000;    // kelvin
   bool has_rgb = false;  // false while off
   uint8_t rgb[3] = {};
   std::string mode;                      // which of the colours below is in use
@@ -88,6 +89,14 @@ class App {
   int dial_value(const std::string& id);      // as dialled, or else as reported
   int reported(const std::string& id);
   bool caught_up(const std::string& id, const Turn& t, uint32_t now);
+  int hue_value(const std::string& id);       // as dialled, reported or last seen, 0-359
+  int temp_value(const std::string& id);      // the same, in kelvin
+  bool temp_caught_up(const std::string& id, const Turn& t, uint32_t now);
+  void drop_colors(const std::string& id) { hues_.erase(id); temps_.erase(id); }
+  bool hue_caught_up(const std::string& id, const Turn& t, uint32_t now);
+  bool can_cycle(const Dial& d);              // a light that can do more than dim
+  void cycle(int i);                          // brightness, whites, rainbow
+  void push(int i);                           // a short push on a dial
   void mix_turn(int channel, int clicks, uint32_t now);
   void mix_send();
   void mix_drop() { mixed_ = mix_dirty_ = false; }
@@ -95,6 +104,7 @@ class App {
   void toast(const std::string& title, const std::string& detail, uint32_t ms);
   KeyLook look(const Key& k);
   DialLook look(const Dial& d);
+  DialLook named(int i);                      // the same, or the name of a mode that was just chosen
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now
   void wake();
@@ -126,7 +136,14 @@ class App {
   std::string boot_shown_;
   uint16_t dirty_ = 0;                        // bits 0-7 keys, 8-11 dials, 12 full strip
   Press press_[8];
+  Press dial_press_[4];
+  int named_ = -1;                            // dial that shows the name of its new mode
+  uint32_t named_at_ = 0;
   std::map<std::string, Turn> turns_;
+  std::map<std::string, Turn> hues_;          // the same for dials that turn through the colours
+  std::map<std::string, Turn> temps_;         // and for dials that turn from warm to cool, in kelvin
+  std::map<std::string, int> temp_last_;
+  std::map<std::string, int> hue_last_;       // a lamp that is off reports no colour
   std::string notice_, notice_detail_, toast_, toast_detail_;
   uint32_t now_ = 0, toast_until_ = 0, last_input_ = 0, offline_since_ = 0;
   unsigned frame_ = 0;                        // thermostat animation

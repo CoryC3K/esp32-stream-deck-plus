@@ -7,10 +7,13 @@ There is no computer in between: the board is the USB host, joins your Wi-Fi and
 
 - **Keys** switch lights, plugs, fans, scenes, locks, covers and more, and show their state live.
 - **Dials** dim lights and set volume, fan speed, covers or a thermostat, with the value on the touch strip.
+- **Hold a light's dial** to switch what it turns: brightness, warm to cool white, or the whole rainbow.
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
 - **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
 <img src="docs/images/demo.webp" width="270" alt="A lamp turns red, green and blue from the deck's color page, then a dial mixes in more color">
+
+![One dial, three modes: brightness, color temperature and color](docs/images/dial-modes.png)
 
 ![The layout editor](docs/images/editor.png)
 
@@ -109,6 +112,13 @@ Each deck keeps its own layout, Wi-Fi details and token.
 
 - **Key:** on or off. Hold the key of a dimmable light for its color page.
 - **Dial:** turn to change, push for on or off. Turning a light down stops at 1%, and only a push switches it off.
+- **Hold a light's dial** for about a second to go to its next mode. The strip shows the mode's name for a moment, and the light stays as it is.
+  - **Brightness.**
+  - **Color temperature:** left is warmer, right is cooler.
+  - **Color:** around the rainbow and back to red.
+
+  Modes the light doesn't have are skipped, and each dial has its own. Turning in the two color modes also switches the light on.
+  After a restart, or when you save a layout, a dial goes back to the mode chosen for it in the editor under **Turning changes**.
 - **Touch strip:** tap above a dial to turn its light off, hold for 100%. Swipe to change pages.
 - **Thermostat on a dial:** turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't
   switch the heat off.

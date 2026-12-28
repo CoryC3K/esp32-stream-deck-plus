@@ -175,6 +175,25 @@ Jpeg render_key(const KeyLook& k) {
   return c.jpeg();
 }
 
+uint32_t hue_rgb(int hue) {
+  auto part = [&](int shift) {
+    const int k = (hue + shift) % 360;     // distance around the circle
+    return std::clamp(255 * (std::abs(k - 180) - 60) / 60, 0, 255);
+  };
+  return part(0) << 16 | part(240) << 8 | part(120);
+}
+
+uint32_t white_rgb(int p) {
+  static constexpr int warm[] = {255, 138, 40}, mid[] = {255, 236, 214}, cool[] = {150, 195, 255};
+  const bool low = p < 55;
+  uint32_t r = 0;
+  for (int c = 0; c < 3; c++) {
+    const int a = low ? warm[c] : mid[c], b = low ? mid[c] : cool[c];
+    r = r << 8 | (uint32_t)(a + (b - a) * (low ? p : p - 55) / (low ? 55 : 45));
+  }
+  return r;
+}
+
 Jpeg render_dial(const DialLook& d) {
   Canvas c(200, 100, 0);
   if (!d.label.empty()) {
@@ -183,7 +202,18 @@ Jpeg render_dial(const DialLook& d) {
     while (px > 19 && width(t, px) > 188) px -= 1;
     line(c, t, px, 100, 32, 188, d.fg);
     line(c, decode(d.value), 28, 100, 64, 188, d.fg);
-    if (d.percent >= 0) {
+    if (d.rainbow || d.whites) {
+      const bool live = d.whites ? d.white_at >= 0 : d.hue >= 0;
+      for (int x = 20; x < 180; x++) {
+        const uint32_t c0 = d.whites ? white_rgb((x - 20) * 100 / 159) : hue_rgb((x - 20) * 359 / 159);
+        c.rect(x, 78, x + 1, 91, live ? c0 : c0 >> 2 & 0x3F3F3F);
+      }
+      if (live) {
+        const int x = 20 + (d.whites ? d.white_at * 159 / 100 : d.hue * 159 / 359);
+        c.rect(x - 5, 73, x + 6, 96, 0x000000);
+        c.rect(x - 3, 75, x + 4, 94, 0xFFFFFF);
+      }
+    } else if (d.percent >= 0) {
       c.rect(24, 80, 176, 87, 0x303030);
       c.rect(24, 80, 24 + 152 * std::min(d.percent, 100) / 100, 87, d.fg);
     }

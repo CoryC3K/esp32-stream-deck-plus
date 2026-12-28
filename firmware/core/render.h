@@ -13,7 +13,13 @@ struct DialLook {
   std::string label, value;
   int percent = -1;                // -1 = no bar
   uint32_t fg = 0;
+  bool rainbow = false;            // the bar is the whole colour circle
+  int hue = -1;                    // marker on the rainbow, 0-359, -1 = none
+  bool whites = false;             // the bar goes from warm to cool white
+  int white_at = -1;               // marker on it, 0-100, -1 = none
 };
+uint32_t hue_rgb(int hue);         // full, bright colour
+uint32_t white_rgb(int percent);   // 0 = warm, 100 = cool
 
 struct ClimateLook {
   std::string status, icon;        // "Heating" and its picture

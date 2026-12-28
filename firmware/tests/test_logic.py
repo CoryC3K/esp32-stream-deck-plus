@@ -141,3 +141,60 @@ d.text({'type':'auth_required'}); d.text({'type':'auth_ok'}); d.run(); assert no
 d.key(7); expect(); d.key(7,hold=900); expect(('light.turn_off',{'entity_id':'all'},None))
 d.turn(3,2); d.run(); assert d.bright[-1]==80; d.key(6); assert d.status()['page']=='more'; d.key(7); assert d.status()['page']=='home'; d.shot().save(HERE+'/out/starter.png')
 print('starter layout ok')
+
+# --- a dial that turns through the rainbow
+T='light.kitchen'; l=json.loads(json.dumps(L)); l['pages'][0]['dials'][2]={'entity':T,'label':'Table lamp','step':3,'mode':'color'}
+def fresh(a,state='on'):
+    d=Deck(l); d.run(); login(d,dict(S,**{T:(state,a)})); return d
+def rep(d,s='on',**a): d.text({'id':d.sub,'type':'event','event':{'c':{T:{'+':{'s':s,'a':a}}}}}); d.run()
+hs=lambda h: ('light.turn_on',{'hs_color':[h,100]},[T])
+tl=lambda: d.strip.crop((400,0,600,100)).copy()
+d=fresh(dict(C_,brightness=160,color_mode='hs',hs_color=[120,80])); tiles=[tl()]
+d.turn(2,1); d.run(300); expect(hs(126)); d.turn(2,-2); d.run(300); expect(hs(114))
+d.turn(2,-20); d.run(300); expect(hs(354)); tiles.append(tl()); d.turn(2,2); d.run(300); expect(hs(6))      # wraps both ways
+want=tl().tobytes(); rep(d,hs_color=[114,100]); d.run(500); assert tl().tobytes()==want                     # an old report is ignored
+rep(d,hs_color=[6,100]); d.run(3000); assert tl().tobytes()==want; rep(d,hs_color=[240,100]); assert tl().tobytes()!=want; tiles.append(tl())
+for _ in range(60): d.turn(2,1); d.run(40)                                                                # one full circle
+d.run(400); c=calls(); assert c[-1]==hs(240) and 15<=len(c)<=30,len(c); assert len({x[1]['hs_color'][0] for x in c})>12; d.sent.clear()
+d.turn(1,1); d.run(300); assert calls()==[('light.turn_on',{'brightness_pct':66},[T])],calls(); d.sent.clear()  # its brightness dial still dims
+d.turn(2,1); d.run(20); d.sent.clear(); d.turn(2,1); d.push(2); d.run(1500); expect(('homeassistant.toggle',None,[T]))   # no late colour after a push
+rep(d,'off',brightness=None,hs_color=None,color_mode=None); d.run(9000); tiles.append(tl()); d.turn(2,1); d.run(300); assert calls()[-1][1]['hs_color'][0]==258-6,calls(); d.sent.clear()
+rep(d,'on',brightness=160,color_mode='color_temp',hs_color=[28,60]); d.run(9000); tiles.append(tl()); d.touch(1,500); expect(('light.turn_off',None,[T]))
+d=fresh({'supported_color_modes':['brightness'],'brightness':100}); d.turn(2,3); d.run(500); expect(); tiles.append(tl())
+o=Image.new('RGB',(620,210),(60,60,60)); [o.paste(t,(5+i%3*205,5+i//3*103)) for i,t in enumerate(tiles)]; o.resize((1240,420)).save(HERE+'/out/hue.png')
+print('color dial ok')
+
+# --- a dial that turns from warm to cool white
+l['pages'][0]['dials'][2]['mode']='white'
+W=dict(C_,brightness=160,min_color_temp_kelvin=2200,max_color_temp_kelvin=6500); k=lambda x: ('light.turn_on',{'color_temp_kelvin':x},[T])
+d=fresh(dict(W,color_mode='color_temp',color_temp_kelvin=2700,hs_color=[28,60])); tiles=[tl()]
+d.turn(2,1); d.run(300); expect(k(2850)); d.turn(2,-9); d.run(300); expect(k(2200)); tiles.append(tl()); d.turn(2,-1); d.run(300); expect()
+want=tl().tobytes(); rep(d,color_temp_kelvin=2700); assert tl().tobytes()==want; rep(d,color_temp_kelvin=2202); d.run(3000)
+d.turn(2,60); d.run(300); expect(k(6500)); tiles.append(tl()); rep(d,color_temp_kelvin=6535); d.run(3000); d.turn(2,-1); d.run(300); expect(k(6350))
+d.turn(2,-1); d.run(20); d.sent.clear(); d.turn(2,-1); d.push(2); d.run(1500); expect(('homeassistant.toggle',None,[T]))
+rep(d,color_mode='hs',color_temp_kelvin=None,hs_color=[240,100]); d.run(9000); tiles.append(tl()); d.turn(2,1); d.run(300); assert 'color_temp_kelvin' in calls()[0][1]; d.sent.clear()
+rep(d,'off',brightness=None,color_mode=None,color_temp_kelvin=None); d.run(9000); tiles.append(tl())
+d=fresh({'supported_color_modes':['hs'],'color_mode':'hs','hs_color':[1,99],'brightness':9}); d.turn(2,3); d.run(500); expect(); tiles.append(tl())
+o=Image.new('RGB',(620,210),(60,60,60)); [o.paste(t,(5+i%3*205,5+i//3*103)) for i,t in enumerate(tiles)]; o.resize((1240,420)).save(HERE+'/out/white.png')
+print('white dial ok')
+
+# --- holding a dial goes through brightness, whites and colours
+def holdd(d,i,ms=900): v=[0]*4;v[i]=1; d.rep([1,3,5,0,0]+v); d.run(ms); d.rep([1,3,5,0,0]+[0]*4); d.run(60)
+def kind(d,n=1): d.turn(2,n); d.run(300); c=calls(); d.sent.clear(); return list(c[0][1])[0] if c else None
+del l['pages'][0]['dials'][2]['mode']; A=dict(W,color_mode='color_temp',color_temp_kelvin=3000,hs_color=[28,60])
+d=fresh(A); tiles=[tl()]; seen=[]
+for _ in range(4):
+    seen.append(kind(d)); holdd(d,2); expect(); tiles.append(tl())                                         # a hold never switches the light
+assert seen==['brightness_pct','color_temp_kelvin','hs_color','brightness_pct'],seen
+a=tl().tobytes(); d.run(1700); assert tl().tobytes()!=a                                                      # the name goes away again
+holdd(d,2,5000); assert kind(d)=='hs_color'                                                                  # one step however long it is held
+holdd(d,2,200); expect(('homeassistant.toggle',None,[T]))                                                    # a short push still switches
+v=[0,0,1,0]; d.rep([1,3,5,0,0]+v); expect(); d.turn(2,3); d.run(100); expect(); d.rep([1,3,5,0,0]+[0]*4); expect(('homeassistant.toggle',None,[T]))
+holdd(d,1); assert kind(d)=='hs_color'; d.turn(1,1); d.run(300); assert list(calls()[0][1])==['color_temp_kelvin']; d.sent.clear()   # each dial has its own mode
+d.rep([1,3,5,0,0]+v); d.run(100); d.touch(3,600,100); d.run(900); d.rep([1,3,5,0,0]+[0]*4); d.run(); expect()        # page changed meanwhile
+d=fresh({'supported_color_modes':['color_temp'],'color_mode':'color_temp','color_temp_kelvin':3000,'brightness':99}); seen=[]
+for _ in range(3): seen.append(kind(d)); holdd(d,2); d.sent.clear()
+assert seen==['brightness_pct','color_temp_kelvin','brightness_pct'],seen
+d=fresh({'supported_color_modes':['brightness'],'brightness':100}); holdd(d,2); expect(('homeassistant.toggle',None,[T])); assert kind(d)=='brightness_pct'
+o=Image.new('RGB',(620,210),(60,60,60)); [o.paste(t,(5+i%3*205,5+i//3*103)) for i,t in enumerate(tiles)]; o.resize((1240,420)).save(HERE+'/out/cycle.png')
+print('hold to cycle ok')

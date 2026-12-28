@@ -95,6 +95,8 @@ std::string parse_layout(const char* json, Layout& out) {
       const cJSON* d = cJSON_GetArrayItem(dj, i);
       if (!cJSON_IsObject(d)) continue;
       p.dials[i] = {str(d, "entity"), str(d, "label"), num(d, "step", 3, 1, 25)};
+      p.dials[i].temp = str(d, "mode") == "white" && p.dials[i].entity.rfind("light.", 0) == 0;
+      p.dials[i].hue = str(d, "mode") == "color" && p.dials[i].entity.rfind("light.", 0) == 0;
       if (!p.dials[i].entity.empty() && !dotted(p.dials[i].entity))
         err = "Page " + p.name + ", dial " + std::to_string(i + 1) + ": \"" + p.dials[i].entity + "\" is not an entity ID.";
     }

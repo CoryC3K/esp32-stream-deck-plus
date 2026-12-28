@@ -6,6 +6,9 @@
 
 static constexpr uint32_t HOLD_MS = 700, SEND_EVERY = 100, ANSWER = 1000, SETTLE = 450, KEEP = 2000, KEEP_LIGHT = 8000, KEEP_CLIMATE = 20000, SETTLE_CLIMATE = 800, FRAME = 250, OFFLINE_GRACE = 4000;
 static constexpr int COLOR_STEP = 5;          // of 255, per click
+static constexpr uint32_t NAME_MS = 1500;     // how long a dial shows the name of its new mode
+static constexpr int TEMP_STEP = 50;          // kelvin per step
+static constexpr int HUE_STEP = 2;            // degrees per step, so 6 at the usual step of 3
 static constexpr uint16_t ALL_KEYS = 0x0FF, ALL_DIALS = 0xF00, STRIP = 0x1000;
 
 // While a dial turns, commands go out as fast as Home Assistant finishes them, so slow lights
@@ -61,6 +64,8 @@ void App::set_layout(Layout l) {
   overlay_.clear();
   mix_drop();
   turns_.clear();
+  hues_.clear();
+  temps_.clear();
   show_.stop();
   brightness_ = layout_.brightness;
   asleep_ = false;
@@ -71,10 +76,12 @@ void App::set_layout(Layout l) {
 }
 void App::deck_attached() {
   for (auto& p : press_) p = {};
+  for (auto& p : dial_press_) p = {};
   out_.brightness(asleep_ ? layout_.idle_brightness : brightness_);
   redraw();
 }
 void App::redraw() {
+  named_ = -1;
   view_++;
   boot_shown_.clear();
   dirty_ = ALL_KEYS | ALL_DIALS | STRIP;
@@ -199,7 +206,7 @@ void App::ha_text(const char* json, size_t len) {
     if (cJSON_IsNumber(id)) {                // a finished command makes room for the dial's next one
       if (id->valueint == mix_call_) mix_call_ = 0;
       show_.answered(id->valueint);
-      for (auto& [_, t] : turns_) if (id->valueint == t.call) t.call = 0;
+      for (auto* m : {&turns_, &hues_, &temps_}) for (auto& [_, t] : *m) if (id->valueint == t.call) t.call = 0;
     }
     if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r, "success"))) {
       const cJSON* m = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "error"), "message");
@@ -266,6 +273,11 @@ void App::apply(const std::string& id, const cJSON* attrs, bool) {
       else e.colors.erase(k);
       cJSON_free(v);
     }
+    if (k == "hs_color" && cJSON_GetArraySize(a) == 2 && cJSON_IsNumber(cJSON_GetArrayItem(a, 0)))
+      hue_last_[id] = (int)std::lround(cJSON_GetArrayItem(a, 0)->valuedouble) % 360;
+    if (k == "color_temp_kelvin" && cJSON_IsNumber(a) && a->valueint > 0) temp_last_[id] = a->valueint;
+    if (k == "min_color_temp_kelvin" && cJSON_IsNumber(a) && a->valueint > 0) e.warmest = a->valueint;
+    if (k == "max_color_temp_kelvin" && cJSON_IsNumber(a) && a->valueint > 0) e.coldest = a->valueint;
     if (k == "color_mode") e.mode = cJSON_IsString(a) ? a->valuestring : "";
     else if (k == "entity_id" && cJSON_IsArray(a)) {
       e.members.clear();
@@ -322,6 +334,7 @@ int App::call(const std::string& action, const std::vector<std::string>& targets
   return id_;
 }
 void App::toggle(const std::string& id) {
+  drop_colors(id);                           // a late colour would switch the light back on
   const std::string d = domain(id);
   const Entity* e = find(id);
   if (any(d, {"sensor", "binary_sensor", "weather", "person", "device_tracker", "sun", "zone"})) return;
@@ -393,7 +406,7 @@ void App::press(int i, bool held, uint32_t) {
         toast("Hold the key to use it", "", 2000);
         return;
       }
-      if (!overlay_.empty()) mix_drop();     // a preset replaces the mixed colour
+      if (!overlay_.empty()) { mix_drop(); drop_colors(overlay_); }   // a preset replaces the mixed colour
       if (k.type == Key::Action) call(k.action, k.targets, k.data);
       else if (held && !k.hold) open_overlay(k.entity);
       else toggle(k.entity);
@@ -451,6 +464,8 @@ void App::input(const proto::Event& e, uint32_t now) {
     case E::DialTurn: {
       const Dial& d = page().dials[e.index];
       if (d.entity.empty()) break;
+      if (dial_press_[e.index].down) break;  // a slip while pushing
+      if (named_ == e.index) { named_ = -1; dirty_ |= 0x100 << e.index; }
       if (d.entity == DECK_BRIGHTNESS) {
         brightness_ = std::clamp(brightness_ + e.value * d.step, 5, 100);
         out_.brightness(brightness_);
@@ -461,6 +476,27 @@ void App::input(const proto::Event& e, uint32_t now) {
       if (d.channel >= 0) {
         mix_turn(d.channel, e.value, now);
         dirty_ |= 0x100 << e.index;
+        break;
+      }
+      if (d.temp) {
+        const Entity& l = *find(d.entity);
+        if (!l.white || l.coldest <= l.warmest) break;
+        const int was = temp_value(d.entity), to = std::clamp(was + e.value * d.step * TEMP_STEP, l.warmest, l.coldest);
+        // At either end there is nothing to send, unless the lamp shows a colour or is off.
+        if (to == was && l.state == "on" && (l.mode == "color_temp" || temps_.count(d.entity))) break;
+        hues_.erase(d.entity);
+        auto h = temps_.find(d.entity);
+        temps_[d.entity] = {to, now, h == temps_.end() ? now - SEND_EVERY : h->second.sent, true, h == temps_.end() ? 0 : h->second.call};
+        entity_changed(d.entity);
+        break;
+      }
+      if (d.hue) {
+        if (!find(d.entity)->color) break;
+        const int hue = ((hue_value(d.entity) + e.value * d.step * HUE_STEP) % 360 + 360) % 360;   // round and round
+        temps_.erase(d.entity);
+        auto h = hues_.find(d.entity);
+        hues_[d.entity] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
+        entity_changed(d.entity);
         break;
       }
       int v = dial_value(d.entity);
@@ -492,13 +528,18 @@ void App::input(const proto::Event& e, uint32_t now) {
       break;
     }
     case E::DialDown: {
-      const std::string id = page().dials[e.index].entity;
-      if (id.empty() || id == DECK_BRIGHTNESS) break;
-      if (domain(id) == "climate") break;    // a bumped knob must not switch the heat off
-      turns_.erase(id);
-      mix_dirty_ = false;                    // a late colour would switch the light back on
-      if (domain(id) == "cover") call("cover.stop_cover", {id});
-      else toggle(id);
+      // Lights with colours act on release, because holding the dial changes what it does.
+      if (can_cycle(page().dials[e.index])) dial_press_[e.index] = {true, false, now, view_};
+      else push(e.index);
+      break;
+    }
+    case E::DialUp: {
+      Press& p = dial_press_[e.index];
+      if (p.down && !p.done && p.view == view_) {
+        if (now - p.at >= HOLD_MS) cycle(e.index);
+        else push(e.index);
+      }
+      p = {};
       break;
     }
     case E::Tap:
@@ -506,6 +547,7 @@ void App::input(const proto::Event& e, uint32_t now) {
       const std::string id = page().dials[e.index].entity;
       if (domain(id) != "light") break;
       turns_.erase(id);
+      drop_colors(id);
       mix_dirty_ = false;
       if (e.type == E::Tap) call("light.turn_off", {id});
       else call("light.turn_on", {id}, R"({"brightness_pct":100})");
@@ -517,10 +559,35 @@ void App::input(const proto::Event& e, uint32_t now) {
       open_page(!overlay_.empty() ? page_ : e.x2 < e.x ? (page_ + 1) % n : (page_ + n - 1) % n);
       break;
     }
-    case E::DialUp: break;
   }
 }
 
+bool App::can_cycle(const Dial& d) {
+  if (!overlay_.empty() || domain(d.entity) != "light") return false;
+  const Entity* e = find(d.entity);
+  return usable(e) && (e->color || e->white);
+}
+void App::cycle(int i) {
+  Dial& d = layout_.pages[page_].dials[i];   // until the next restart or saved layout
+  const Entity* e = find(d.entity);
+  const int now = d.hue ? 2 : d.temp ? 1 : 0;
+  int next = now;
+  do next = (next + 1) % 3; while ((next == 1 && !e->white) || (next == 2 && !e->color));
+  d.temp = next == 1;
+  d.hue = next == 2;
+  named_ = i;
+  named_at_ = now_;
+  dirty_ |= 0x100 << i;
+}
+void App::push(int i) {
+  const std::string id = page().dials[i].entity;
+  if (id.empty() || id == DECK_BRIGHTNESS) return;
+  if (domain(id) == "climate") return;       // a bumped knob must not switch the heat off
+  turns_.erase(id);
+  mix_dirty_ = false;                        // a late colour would switch the light back on
+  if (domain(id) == "cover") call("cover.stop_cover", {id});
+  else toggle(id);
+}
 int App::dial_value(const std::string& id) {
   auto t = turns_.find(id);
   if (t != turns_.end()) return t->second.value;   // tick() drops it when the entity has caught up
@@ -539,6 +606,35 @@ int App::reported(const std::string& id) {
   if (d == "media_player" || d == "cover") return e->percent;
   return -1;
 }
+int App::temp_value(const std::string& id) {
+  auto t = temps_.find(id);
+  if (t != temps_.end()) return t->second.value;
+  const Entity* e = find(id);
+  auto l = temp_last_.find(id);
+  const int k = l == temp_last_.end() ? 2700 : l->second;
+  return e && e->coldest > e->warmest ? std::clamp(k, e->warmest, e->coldest) : k;
+}
+bool App::temp_caught_up(const std::string& id, const Turn& t, uint32_t now) {
+  const uint32_t age = now - t.last;
+  const Entity* e = find(id);
+  if (!usable(e) || e->state != "on") return age >= KEEP / 2;
+  auto l = temp_last_.find(id);
+  return age >= KEEP_LIGHT || (age >= KEEP && e->mode == "color_temp" && l != temp_last_.end() && std::abs(l->second - t.value) <= t.value / 40);
+}
+int App::hue_value(const std::string& id) {
+  auto t = hues_.find(id);
+  if (t != hues_.end()) return t->second.value;
+  auto l = hue_last_.find(id);
+  return l == hue_last_.end() ? 0 : l->second;
+}
+bool App::hue_caught_up(const std::string& id, const Turn& t, uint32_t now) {
+  const uint32_t age = now - t.last;
+  const Entity* e = find(id);
+  if (!usable(e) || e->state != "on") return age >= KEEP / 2;
+  auto l = hue_last_.find(id);
+  const int off = l == hue_last_.end() ? 180 : std::abs(l->second - t.value);
+  return age >= KEEP_LIGHT || (age >= KEEP && std::min(off, 360 - off) <= 4);
+}
 void App::mix_turn(int channel, int clicks, uint32_t now) {
   if (!mixed_) {
     const Entity* e = find(overlay_);
@@ -555,6 +651,7 @@ void App::mix_turn(int channel, int clicks, uint32_t now) {
   mix_dirty_ = true;
 }
 void App::mix_send() {
+  drop_colors(overlay_);
   // The dials set the colour only, brightness has its own. Scaling to full keeps a light that takes
   // RGB literally from going dark, and matches what the others do anyway.
   const int top = std::max({mix_[0], mix_[1], mix_[2], 1});
@@ -663,11 +760,47 @@ DialLook App::look(const Dial& d) {
     r.fg = tint[d.channel];
     return r;
   }
+  if (d.temp) {
+    if (!e->white) { r.value = "no whites"; return r; }
+    r.whites = true;
+    const bool dialled = temps_.count(d.entity);
+    if (e->state != "on" && !dialled) { r.value = "off"; return r; }
+    if (!dialled && !e->mode.empty() && e->mode != "color_temp") { r.value = "Color"; r.fg = 0xFFFFFF; return r; }
+    const int k = temp_value(d.entity), span = std::max(1, e->coldest - e->warmest);
+    r.white_at = std::clamp((k - e->warmest) * 100 / span, 0, 100);
+    r.value = std::to_string((k + 25) / 50 * 50) + " K";
+    r.fg = white_rgb(r.white_at);
+    return r;
+  }
+  if (d.hue) {
+    r.rainbow = true;
+    if (!e->color) { r.rainbow = false; r.value = "no colors"; return r; }
+    const bool dialled = hues_.count(d.entity);
+    if (e->state != "on" && !dialled) { r.value = "off"; return r; }
+    if (!dialled && (e->mode == "color_temp" || e->mode == "white")) { r.value = "White"; r.fg = 0xFFFFFF; r.hue = -1; return r; }
+    static constexpr struct { int upto; const char* name; } names[] = {{12, "Red"}, {42, "Orange"}, {68, "Yellow"}, {95, "Lime"},
+      {150, "Green"}, {175, "Teal"}, {200, "Cyan"}, {255, "Blue"}, {285, "Purple"}, {318, "Magenta"}, {346, "Pink"}, {360, "Red"}};
+    r.hue = hue_value(d.entity);
+    for (auto& n : names) if (r.hue < n.upto) { r.value = n.name; break; }
+    const uint32_t c = hue_rgb(r.hue);       // paler, so that blue can be read on black
+    r.fg = 0;
+    for (int s : {16, 8, 0}) r.fg |= ((c >> s & 255) * 6 / 10 + 102) << s;
+    return r;
+  }
   int v = dial_value(d.entity);
   if (v < 0) { r.value = e->state; return r; }
   r.percent = v;
   r.value = v ? std::to_string(v) + "%" : domain(d.entity) == "cover" ? "closed" : "off";
   if (v) r.fg = 0xFFC45C;
+  return r;
+}
+
+DialLook App::named(int i) {
+  const Dial& d = page().dials[i];
+  DialLook r = look(d);
+  if (i != named_ || !usable(find(d.entity))) return r;
+  r.value = d.hue ? "Color" : d.temp ? "Color temp" : "Brightness";
+  r.fg = 0xFFFFFF;
   return r;
 }
 
@@ -714,6 +847,14 @@ bool App::tick(uint32_t now) {
       if (p.view == view_) press(i, true, now);
     }
   }
+  for (int i = 0; i < 4; i++) {
+    Press& p = dial_press_[i];
+    if (p.down && !p.done && now - p.at >= HOLD_MS) {
+      p.done = true;
+      if (p.view == view_ && can_cycle(page().dials[i])) cycle(i);
+    }
+  }
+  if (named_ >= 0 && now - named_at_ >= NAME_MS) { dirty_ |= 0x100 << named_; named_ = -1; }
   for (auto it = turns_.begin(); it != turns_.end();) {
     Turn& t = it->second;
     // Lights and volume follow the dial. Slow things like covers wait for it to stop.
@@ -726,6 +867,34 @@ bool App::tick(uint32_t now) {
     if (!t.dirty && caught_up(it->first, t, now)) {
       const std::string id = it->first;
       it = turns_.erase(it);
+      entity_changed(id);
+    } else ++it;
+  }
+  for (auto it = temps_.begin(); it != temps_.end();) {
+    Turn& t = it->second;
+    if (t.dirty && may_send(now, t.sent, t.call)) {
+      t.dirty = false;
+      t.sent = now;
+      temp_last_[it->first] = t.value;
+      t.call = call("light.turn_on", {it->first}, "{\"color_temp_kelvin\":" + std::to_string(t.value) + "}");
+    }
+    if (!t.dirty && temp_caught_up(it->first, t, now)) {
+      const std::string id = it->first;
+      it = temps_.erase(it);
+      entity_changed(id);
+    } else ++it;
+  }
+  for (auto it = hues_.begin(); it != hues_.end();) {
+    Turn& t = it->second;
+    if (t.dirty && may_send(now, t.sent, t.call)) {
+      t.dirty = false;
+      t.sent = now;
+      hue_last_[it->first] = t.value;
+      t.call = call("light.turn_on", {it->first}, "{\"hs_color\":[" + std::to_string(t.value) + ",100]}");
+    }
+    if (!t.dirty && hue_caught_up(it->first, t, now)) {
+      const std::string id = it->first;
+      it = hues_.erase(it);
       entity_changed(id);
     } else ++it;
   }
@@ -780,7 +949,7 @@ bool App::tick(uint32_t now) {
       dirty_ &= ~(1 << i);
       const Dial& d = page().dials[i - 8];
       const bool climate = domain(d.entity) == "climate" && usable(find(d.entity));
-      out_.strip((i - 8) * 200, 200, climate ? render_climate(climate_look(d)) : render_dial(look(d)));
+      out_.strip((i - 8) * 200, 200, climate ? render_climate(climate_look(d)) : render_dial(named(i - 8)));
       return dirty_;
     }
   for (int i = 0; i < 8; i++)
