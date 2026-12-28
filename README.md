@@ -10,6 +10,8 @@ There is no computer in between: the board is the USB host, joins your Wi-Fi and
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
 - **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
+<img src="docs/images/demo.webp" width="270" alt="A lamp turns red, green and blue from the deck's color page, then a dial mixes in more color">
+
 ![The layout editor](docs/images/editor.png)
 
 **[Install it from your browser](https://CoryC3K.github.io/esp32-stream-deck-plus/)**
@@ -63,7 +65,7 @@ You do this at your own risk.
 ## Setting it up
 
 Do the software first. It works without the pads, so you know the board is good before you solder.
-Leave the deck unplugged until step 5.
+Leave the deck unplugged until step 6.
 
 **Already have one of these decks on your network?** Unplug it until the new one is set up. See [Two decks](#two-decks).
 
@@ -74,15 +76,14 @@ Leave the deck unplugged until step 5.
    - Can't connect? Hold **BOOT**, tap **RST** (RESET on some boards), let go of BOOT and try again.
 2. **Wi-Fi.** On your phone, join the network `StreamDeck-Setup` with the password `streamdeck`. Open `http://192.168.4.1` if it doesn't
    open by itself, and enter your Wi-Fi details. The hotspot turns off once the board has joined. If the hotspot never shows up, tap **RST** once.
-3. ** Personal Access Token** Need secure way to access HA instance, through the PAT!
+3. **Personal Access Token.** Need secure way to access HA instance, through the PAT!
     - in Home Assistant: your profile, **Security**.
     - Create PAT with custom name for this particular ESP32
    The editor can only list your devices with a token from an administrator account.
-5. **Home Assistant.** Back on your normal network, open `http://deck.local`
+4. **Home Assistant.** Back on your normal network, open `http://deck.local`
    (or [the board's IP address](#finding-the-ip-address)). Enter Home Assistant's **IP address** (not 'homeassistant.local')
-
-6. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
-7. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
+5. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
+6. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
 
 On a new deck six keys are empty. **All lights off** turns off every light in Home Assistant, so it only works when you hold it.
 Dial 4 sets the deck's own brightness.
