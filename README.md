@@ -22,10 +22,10 @@ This is a hobby project. It is not made or endorsed by Elgato, Corsair, Espressi
 
 | Part | Tested | Not tested |
 |---|---|---|
-| Board | One ESP32-S3-DevKitC-1-N16R8 style board with USB-OTG pads | Everything else |
+| Board | Two ESP32-S3-DevKitC-1-N16R8 style boards with USB-OTG pads | Everything else |
 | Deck | One Stream Deck + (USB ID 0fd9:0084) | Other Stream Decks. The firmware refuses them. |
 | Home Assistant | 2026.12.3 | Older versions |
-| Browser installer | The page itself | Installing on a real board |
+| Browser installer | One full install on a real board, following this guide | Other browsers and computers |
 
 ## What you need
 
@@ -64,7 +64,7 @@ You do this at your own risk.
 
 ## Setting it up
 
-Do the software first. It works without the pads, so you know the board is good before you solder.
+A first install took about 15 minutes. Do the software first. It works without the pads, so you know the board is good before you solder.
 Leave the deck unplugged until step 6.
 
 **Already have one of these decks on your network?** Unplug it until the new one is set up. See [Two decks](#two-decks).
