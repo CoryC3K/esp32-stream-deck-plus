@@ -1,6 +1,6 @@
 # Stream Deck + for Home Assistant, on an ESP32-S3
 
-Plug an Elgato Stream Deck + into a small ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
+Plug an Elgato Stream Deck + into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
 
 ![The deck with a demo home](docs/images/deck-home.png)
@@ -8,7 +8,7 @@ There is no computer in between: the board is the USB host, joins your Wi-Fi and
 - **Keys** switch lights, plugs, fans, scenes, locks, covers and more, and show their state live.
 - **Dials** dim lights and set volume, fan speed, covers or a thermostat, with the value on the touch strip.
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
-- **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing.
+- **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
 ![The layout editor](docs/images/editor.png)
 
@@ -74,11 +74,15 @@ Leave the deck unplugged until step 5.
    - Can't connect? Hold **BOOT**, tap **RST** (RESET on some boards), let go of BOOT and try again.
 2. **Wi-Fi.** On your phone, join the network `StreamDeck-Setup` with the password `streamdeck`. Open `http://192.168.4.1` if it doesn't
    open by itself, and enter your Wi-Fi details. The hotspot turns off once the board has joined. If the hotspot never shows up, tap **RST** once.
-3. **Home Assistant.** Back on your normal network, open `http://deck.local`
-   (or [the board's IP address](#finding-the-ip-address)). Enter Home Assistant's IP address and a long-lived access token
-   (in Home Assistant: your profile, **Security**). The editor can only list your devices with a token from an administrator account.
-4. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
-5. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
+3. ** Personal Access Token** Need secure way to access HA instance, through the PAT!
+    - in Home Assistant: your profile, **Security**.
+    - Create PAT with custom name for this particular ESP32
+   The editor can only list your devices with a token from an administrator account.
+5. **Home Assistant.** Back on your normal network, open `http://deck.local`
+   (or [the board's IP address](#finding-the-ip-address)). Enter Home Assistant's **IP address** (not 'homeassistant.local')
+
+6. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
+7. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
 
 On a new deck six keys are empty. **All lights off** turns off every light in Home Assistant, so it only works when you hold it.
 Dial 4 sets the deck's own brightness.
