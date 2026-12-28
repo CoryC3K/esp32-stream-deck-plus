@@ -1,0 +1,181 @@
+# Stream Deck + for Home Assistant, on an ESP32-S3
+
+Plug an Elgato Stream Deck + into a small ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
+There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
+
+![The deck with a demo home](docs/images/deck-home.png)
+
+- **Keys** switch lights, plugs, fans, scenes, locks, covers and more, and show their state live.
+- **Dials** dim lights and set volume, fan speed, covers or a thermostat, with the value on the touch strip.
+- **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
+- **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing.
+
+![The layout editor](docs/images/editor.png)
+
+**[Install it from your browser](https://CoryC3K.github.io/esp32-stream-deck-plus/)**
+
+This is a hobby project. It is not made or endorsed by Elgato, Corsair, Espressif or Home Assistant.
+
+## What it has been tested with
+
+| Part | Tested | Not tested |
+|---|---|---|
+| Board | One ESP32-S3-DevKitC-1-N16R8 style board with USB-OTG pads | Everything else |
+| Deck | One Stream Deck + (USB ID 0fd9:0084) | Other Stream Decks. The firmware refuses them. |
+| Home Assistant | 2026.12.3 | Older versions |
+| Browser installer | The page itself | Installing on a real board |
+
+## What you need
+
+- A **Stream Deck +**.
+- An **ESP32-S3 board with 16 MB of flash and 8 MB of octal PSRAM**, usually sold as **N16R8**, with two USB-C ports
+  labeled **COM** (or UART) and **USB**, and a pair of solder pads on the back labeled **USB-OTG**.
+  Look at the photos before you buy: boards sold under the same name differ, and Espressif's own DevKitC-1 can't power a deck
+  from its USB port.
+
+  ![Front of the board: USB port on top, COM port below it, module marked N16R8](docs/images/board-front.jpg)
+
+- A soldering iron, and a multimeter to check the result.
+- A USB cable that carries data, from the board's USB port to the deck.
+- A 5 V, 2 A USB power supply and a cable for the COM port.
+- A 2.4 GHz Wi-Fi network. The ESP32-S3 doesn't do 5 GHz.
+
+## Before you solder: read this
+
+The USB port on these boards normally only takes power in. The deck needs power **out**, and bridging the USB-OTG pads does that
+by joining the 5 V lines of the two USB-C ports.
+
+> **Warning: once the pads are bridged, never plug the port labeled USB into a computer, charger or power bank.**
+> Two power sources would feed each other, which can damage the board, the computer or the charger, or cause overheating.
+> From then on, the USB port is only for the deck, and the COM port is for power and flashing. Put a label on it.
+
+![Back of the board, with the USB-OTG pads bridged](docs/images/board-back.jpg)
+
+- Solder with everything unplugged, the deck included.
+- Bridge **only** the two pads marked USB-OTG, on the back: heat both and let one blob of solder join them, as in the photo.
+  Leave IN-OUT and any other pads alone.
+- Before powering it, set a multimeter to continuity. Between the solder blob and a pin marked GND it must **not** beep steadily.
+  If it does, there is a short: don't plug it in until you've found it.
+- If your board has no such pads, stop there. A USB-C OTG adapter with its own power input might work, but nobody has tried it.
+
+You do this at your own risk.
+
+## Setting it up
+
+Do the software first. It works without the pads, so you know the board is good before you solder.
+Leave the deck unplugged until step 5.
+
+**Already have one of these decks on your network?** Unplug it until the new one is set up. See [Two decks](#two-decks).
+
+1. **Install.** Plug the **COM** port into your computer and open the
+   [installer page](https://CoryC3K.github.io/esp32-stream-deck-plus/) in Chrome, Edge or Firefox. Press **Install** and pick the board's port. On a new board, tick **Erase device** when it asks.
+   - Not sure which port it is? Unplug the board and see which one disappears from the list.
+   - No port at all? Try another cable, since some only carry power. Your computer may also need the driver for the board's USB chip.
+   - Can't connect? Hold **BOOT**, tap **RST** (RESET on some boards), let go of BOOT and try again.
+2. **Wi-Fi.** On your phone, join the network `StreamDeck-Setup` with the password `streamdeck`. Open `http://192.168.4.1` if it doesn't
+   open by itself, and enter your Wi-Fi details. The hotspot turns off once the board has joined. If the hotspot never shows up, tap **RST** once.
+3. **Home Assistant.** Back on your normal network, open `http://deck.local`
+   (or [the board's IP address](#finding-the-ip-address)). Enter Home Assistant's IP address and a long-lived access token
+   (in Home Assistant: your profile, **Security**). The editor can only list your devices with a token from an administrator account.
+4. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
+5. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
+
+On a new deck six keys are empty. **All lights off** turns off every light in Home Assistant, so it only works when you hold it.
+Dial 4 sets the deck's own brightness.
+
+### Finding the IP address
+
+- With the board on your computer's COM port, open the installer page, press **Install**, pick the port and choose **Logs & Console**.
+  Tap **RST** and look for the line `online at`, followed by the address.
+- Or look for the board in your router's list of devices.
+
+### Two decks
+
+Every deck asks for the name `deck.local`. With two on the network, that name can open either one, or the newer one may end up as
+`deck-2.local`. This can change after a restart. So you don't change the wrong deck:
+
+1. Unplug the first deck while you set up the second.
+2. Note each deck's IP address, and reserve it in your router so that it stays the same.
+3. From then on, open each deck by its IP address, for example `http://192.168.1.50`.
+
+Each deck keeps its own layout, Wi-Fi details and token.
+
+## Using it
+
+- **Key:** on or off. Hold the key of a dimmable light for its color page.
+- **Dial:** turn to change, push for on or off. Turning a light down stops at 1%, and only a push switches it off.
+- **Touch strip:** tap above a dial to turn its light off, hold for 100%. Swipe to change pages.
+- **Thermostat on a dial:** turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't
+  switch the heat off.
+- **Color page:** dial 1 is brightness. Dials 2 to 4 mix red, green and blue.
+- **Start-up:** the upper keys show four steps: deck, Wi-Fi, Home Assistant and lights. If one turns red, the strip says why.
+
+### Changing the layout
+
+Open `http://deck.local`, click a key or dial, pick a device, and press **Save to deck**. Drag a key onto another to swap them.
+If a device is renamed or removed in Home Assistant, its key shows a red question mark and the page lists it.
+Under **Settings** you can download the layout as a file and load it again. [examples/demo-layout.json](examples/demo-layout.json) is
+the one in the pictures. It uses the devices of Home Assistant's `demo` integration.
+
+### Hidden light shows
+
+> **Photosensitivity warning:** both shows change lights suddenly, and the storm includes flashes. They can affect people with
+> photosensitive epilepsy, so ask everyone in the room first.
+
+They are off until you set them up. Download your layout file, replace `"shows": null` with something like this, and load it again:
+
+```json
+"shows": {
+  "hold": 8,
+  "colors": 5,
+  "storm": 6,
+  "lights": ["light.living_room", "light.desk"],
+  "groups": ["light.all_lamps"]
+}
+```
+
+`hold`, `colors` and `storm` are key numbers 1 to 8 on the first page. Hold the first and press one of the others for random colors
+(20 seconds) or a haunted house storm (about 50 seconds). `lights` are the color lamps that take part, and `groups` stand for their members.
+Any key or dial stops the show, and the lamps go back to how they were.
+
+## Updating
+
+Download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
+You can also use the installer page again. Leave **Erase device** unticked to keep your settings.
+
+## If something is wrong
+
+- **`deck.local` doesn't open, or opens another deck:** use [the board's IP address](#finding-the-ip-address).
+- **Start over with Wi-Fi:** hold the board's **BOOT** button for 5 seconds.
+- **The deck stays dark:** check the bridge and the cable, then look at **Settings**, **Log**.
+- **Reporting a problem:** include the log, but remove your network name and addresses first.
+
+## Privacy and security
+
+- Everything stays on your network. The firmware contacts only your Home Assistant.
+- Anyone on your network can open the deck's page and change the layout. It has no password.
+- The Home Assistant token is stored unencrypted on the board and gives broad access. The page never shows it, but delete it in Home Assistant
+  before you sell or give the board away.
+- With a plain `http` address, the token crosses your network unencrypted. Use an `https://` address if that matters to you.
+
+## Building it yourself
+
+Install [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/) **5.5.7** or a later 5.5, run its export script,
+then `bash firmware/build.sh`. It also fills `docs/`, which is the installer page. `bash firmware/tests/run.sh` tests the deck logic on a PC.
+
+| Folder | Contents |
+|---|---|
+| `firmware/core` | Deck logic and drawing. Knows nothing about the ESP32. |
+| `firmware/main` | USB, Wi-Fi, Home Assistant connection and web server |
+| `firmware/web` | The layout editor |
+| `firmware/default_layout.json` | What a new deck starts with |
+| `firmware/tests` | Tests that run on a PC |
+| `docs` | The installer page and the firmware it installs |
+
+## Credits and license
+
+The firmware was written with Claude, Anthropic's AI, and tried out on real hardware.
+
+The way it handles the deck's oversized USB endpoints follows Joe Angell's DeckKit (MIT). Icons are Material Design Icons by Pictogrammers and
+the text is Roboto. The installer is [ESP Web Tools](https://esphome.github.io/esp-web-tools/) by the Open Home Foundation.
+The full list is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The project's own code is under the [MIT license](LICENSE).

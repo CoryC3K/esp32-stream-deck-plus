@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stream Deck + installer</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:#1a1c1f;font:17px/1.55 system-ui,"Segoe UI",Roboto,sans-serif}
+.top{background:#123a6b;color:#fff}
+.wrap{max-width:1080px;margin:auto;padding:clamp(28px,5vw,60px) max(5vw,16px)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:40px;align-items:center}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08;margin:0 0 16px;text-wrap:balance}
+h2{font-size:26px;line-height:1.2;margin:0 0 14px}
+p{margin:0 0 14px;max-width:66ch}
+.top img{width:100%;height:auto;border-radius:16px;display:block;box-shadow:0 0 0 8px #0b2544}
+button{font:600 18px/1 system-ui,sans-serif;background:#ffc45c;color:#2b1c00;border:0;border-radius:10px;padding:16px 26px;cursor:pointer}
+button:hover{background:#ffd382}
+:focus-visible{outline:3px solid #1c6fd1;outline-offset:3px}
+.top :focus-visible{outline-color:#fff}
+.warn{background:#6b1512;color:#fff}
+.warn .wrap{padding-block:30px}
+.warn p:last-child{margin:0}
+ol{padding-left:1.3em;margin:0;max-width:70ch}
+li{margin-bottom:14px;padding-left:6px}
+code{background:#e9edf2;padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}
+.note{font-size:15px;color:#d5e1f0;margin:14px 0 0}
+a{color:#14509a}.top a{color:#fff}
+footer{background:#f0f2f5;font-size:15px}
+footer .wrap{padding-block:24px}
+@media(max-width:760px){.top .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<script type="module" src="esp-web-tools/install-button.js"></script>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div>
+    <h1>Stream Deck + for Home Assistant, with no computer in between</h1>
+    <p>This installs the firmware on an ESP32-S3 board with 16 MB of flash and 8 MB of PSRAM (N16R8). Connect the board's <strong>COM</strong> port to this computer first.</p>
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate">Install</button>
+      <p slot="unsupported"><strong>This browser can't install it.</strong> Use Chrome, Edge or Firefox on a computer.</p>
+      <p slot="not-allowed"><strong>The installer only works over https.</strong></p>
+    </esp-web-install-button>
+    <p class="note">Version <span id="v">…</span>. Installing with “Erase device” ticked removes saved settings.</p>
+  </div>
+  <img src="images/deck-home.png" width="800" height="460" alt="A Stream Deck + layout with keys for lights, a fan and a garage door, and dimmers and a thermostat on the touch strip">
+</div></header>
+
+<section class="warn"><div class="wrap">
+  <h2>Never plug the USB port into a computer or charger after soldering</h2>
+  <p>The deck gets its power through two solder pads on the back of the board, marked USB-OTG. Once they are bridged, power flows out of the port labeled USB. Use only COM for power and flashing.</p>
+  <p>Not every board has these pads. Check yours and read the <a class="repo" href="https://github.com" style="color:#fff">full guide</a> before you solder.</p>
+</div></section>
+
+<main class="wrap">
+  <h2>Setting it up</h2>
+  <ol>
+    <li><strong>Install.</strong> Leave the pads and the deck for later. If the board can't be reached, hold BOOT, tap RST (or RESET), let go of BOOT and try again.</li>
+    <li><strong>Join your Wi-Fi.</strong> On your phone, connect to <code>StreamDeck-Setup</code> with the password <code>streamdeck</code>, then open <code>http://192.168.4.1</code>.</li>
+    <li><strong>Connect Home Assistant.</strong> Open <code>http://deck.local</code> and enter Home Assistant's IP address and a long-lived access token from an administrator account.</li>
+    <li><strong>Solder.</strong> Unplug everything and bridge only the USB-OTG pads. The <a class="repo" href="https://github.com">full guide</a> has a photo and the check to do afterwards.</li>
+    <li><strong>Plug in the deck.</strong> Power goes into COM, the deck into USB. Choose what each key does at <code>http://deck.local</code>.</li>
+  </ol>
+  <p>Already have one of these decks? Unplug it while you set up the new one, because both answer to <code>deck.local</code>.</p>
+</main>
+
+<footer><div class="wrap">
+  <p>Tested on one board and one Stream Deck +. A hobby project, not made or endorsed by Elgato, Espressif or Home Assistant. <a class="repo" href="https://github.com">Source code, guide and licenses</a></p>
+</div></footer>
+<script>
+fetch("manifest.json").then(r=>r.json()).then(m=>{document.getElementById("v").textContent=m.version});
+// On GitHub Pages, name.github.io/repo belongs to github.com/name/repo.
+const m=location.hostname.match(/^(.+)\.github\.io$/),repo=location.pathname.split("/")[1];
+if(m&&repo)for(const a of document.querySelectorAll(".repo"))a.href="https://github.com/"+m[1]+"/"+repo;
+</script>
+</body>
+</html>

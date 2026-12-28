@@ -1,0 +1,143 @@
+from host import *
+L=json.load(open(os.path.join(HERE,'test_layout.json')))
+# --- packets match the python-elgato-streamdeck library byte for byte
+import importlib
+from StreamDeck.Devices.StreamDeckPlus import StreamDeckPlus as P
+class Dev:
+    def __init__(s): s.w=[]
+    def write(s,b): s.w.append(bytes(b))
+    def write_feature(s,b): s.w.append(bytes(b))
+p=P.__new__(P); p.device=Dev(); jpg=bytes(range(256))*13
+for n in (1,1015,1016,1017,2032,3300,16,1008,1009):
+    p.device.w=[]; p.set_key_image(5,jpg[:n]); buf=(C.c_uint8*1024)(); out=[];k=0
+    while lib.sim_key_page(buf,5,jpg,n,k): out.append(bytes(buf));k+=1
+    assert out==p.device.w,n
+    p.device.w=[]; p.set_touchscreen_image(jpg[:n],600,0,200,100); out=[];k=0
+    while lib.sim_strip_page(buf,600,200,jpg,n,k): out.append(bytes(buf));k+=1
+    assert out==p.device.w,n
+print('packets ok')
+# --- descriptors: normal, oversized, junk
+def cfg(i,o,cls=3): 
+    b=bytes([9,4,0,0,2,cls,0,0,0, 9,0x21,0x11,1,0,1,0x22,0,1, 7,5,0x81,3,i&255,i>>8,1, 7,5,2,3,o&255,o>>8,1]); return bytes([9,2,(len(b)+9),0,1,1,0,0x80,250])+b
+def pipes(b): a=(C.c_uint8*len(b)).from_buffer_copy(b); r=(C.c_int*5)(); return lib.sim_pipes(a,len(b),r),list(r),bytes(a)
+assert pipes(cfg(64,64))[:2]==(1,[0,0x81,2,64,64]); assert pipes(cfg(512,1024))[:2]==(1,[0,0x81,2,512,64]); assert pipes(cfg(512,1024))[2][-3:-1]==b'\x40\0'
+assert not pipes(cfg(64,64,8))[0]; assert not pipes(cfg(64,64)[:20])[0]; assert not pipes(b'\0\0')[0]
+print('descriptors ok')
+# --- offline logic
+for bad in ('{','{}','{"pages":[{"id":"a","keys":[{"type":"entity","entity":"nope"}]}]}','{"pages":[{"id":"a","keys":[{"type":"page","page":"zz"}]}]}','{"pages":[{"id":"a"},{"id":"a"}]}'):
+    e=lib.sim_layout(bad.encode()).decode(); assert e; print('  refused:',e)
+d=Deck(L); d.run(); assert d.bright==[70]
+def login(d,states):
+    d.text({'type':'auth_required'}); assert d.sent[-1]=={'type':'auth','access_token':'x'}
+    d.text({'type':'auth_ok'}); s=d.sent[-1]; assert s['type']=='subscribe_entities'; d.text({'id':s['id'],'type':'result','success':True}); d.sub=s['id']
+    d.text({'id':s['id'],'type':'event','event':{'a':{k:{'s':v[0],'a':v[1]} for k,v in states.items()}}}); d.run(); d.sent.clear()
+C_={'supported_color_modes':['color_temp','hs']}
+S={}
+for pg in L['pages']:
+    for k in pg['keys']:
+        if k and k.get('entity'): S[k['entity']]=('off',{'friendly_name':'x'})
+    for x in pg['dials']:
+        if x: S[x['entity']]=('off',dict(C_,brightness=None,friendly_name='x'))
+S['light.all_lamps']=('on',dict(C_,brightness=160)); S['light.kitchen']=('on',dict(C_,brightness=160)); S['switch.fence_lights']=('on',{}); del S['switch.garden']; S['switch.window_lights']=('unavailable',{})
+login(d,S); d.shot().save(HERE+'/out/home.png')
+calls=lambda: [(m['domain']+'.'+m['service'],m.get('service_data'),m.get('target',{}).get('entity_id')) for m in d.sent if m['type']=='call_service']
+def expect(*c): got=calls(); assert got==list(c),got; d.sent.clear()
+d.key(1); expect(('homeassistant.toggle',None,['switch.fence_lights']))
+d.key(0); expect(('homeassistant.toggle',None,['light.all_lamps']))
+d.key(7); assert calls()[0][0]=='homeassistant.turn_off' and len(calls()[0][2])==10; d.sent.clear()
+d.key(0,hold=900); expect(); d.shot().save(HERE+'/out/color.png')
+d.key(0); expect(('light.turn_on',{'rgb_color':[255,0,0]},['light.all_lamps'])); d.key(3); expect(('light.turn_on',{'color_temp_kelvin':2700},['light.all_lamps'])); d.key(7); expect()
+# dial: throttled, final value always sent
+for _ in range(10): d.turn(0,1); d.run(40)
+d.run(600); c=calls(); assert 3<=len(c)<=6 and c[-1]==('light.turn_on',{'brightness_pct':93},['light.all_lamps']),c; d.sent.clear()
+d.turn(0,-60); d.run(300); expect(('light.turn_on',{'brightness_pct':1},['light.all_lamps']))
+# turning never switches a light off or an off light on by turning down; a push does
+for _ in range(5): d.turn(0,-9); d.run(300)
+expect(); d.turn(0,1); d.run(300); expect(('light.turn_on',{'brightness_pct':4},['light.all_lamps']))
+d.turn(3,-4); d.run(600); expect(); d.push(0); expect(('homeassistant.toggle',None,['light.all_lamps'])); d.run(600); expect()
+d.turn(3,2); d.run(300); expect(('light.turn_on',{'brightness_pct':6},['light.shelf_strip']))
+d.push(1); expect(('homeassistant.toggle',None,['light.kitchen']))
+d.touch(1,250); expect(('light.turn_off',None,['light.kitchen'])); d.touch(2,790); expect(('light.turn_on',{'brightness_pct':100},['light.shelf_strip']))
+d.touch(3,600,100); d.run(); assert d.status()['page']=='rooms'; d.touch(3,100,600); d.touch(3,100,600); d.run(); assert d.status()['page']=='extras'; d.shot().save(HERE+'/out/extras.png'); d.key(7); assert d.status()['page']=='home'
+d.key(5); assert d.status()['page']=='workshop'; d.shot().save(HERE+'/out/workshop.png'); d.key(5); expect(); d.key(7)
+d.key(4); d.shot().save(HERE+'/out/rooms.png'); d.key(7)
+# the first click goes out at once; while Home Assistant is busy only one command a second does
+d.run(9000); d.turn(0,-1); d.run(20); assert len(calls())==1; d.run(9000); d.sent.clear(); d.answer=False; d.due.clear()
+for _ in range(15): d.turn(0,-1); d.run(100)
+assert len(calls())==2,calls(); d.answer=True; d.run(200); assert len(calls())==3; c=calls()[-1][1]['brightness_pct']; d.run(3000); assert len(calls())==3; d.sent.clear()
+d.turn(0,15); d.run(200); assert calls()[-1][1]['brightness_pct']==c+45; d.sent.clear()
+# old and in-between brightness reports after a turn never reach the strip
+def bri(b,s='on'): d.text({'id':d.sub,'type':'event','event':{'c':{'light.all_lamps':{'+':{'s':s,'a':{'brightness':b}}}}}})
+def strip0(): return d.strip.crop((0,0,200,100)).tobytes()
+d.run(9000); bri(51); d.run(); d.turn(0,10); d.run(); want=strip0(); seen=set()     # 20% to 50%
+for ms,b in ((200,51),(500,60),(800,90),(1100,51),(1500,100),(1900,110),(2400,120),(2900,127)): bri(b); d.run(400); seen.add(strip0()==want)
+assert seen=={True}; d.run(9000); assert strip0()==want; d.sent.clear()
+d.turn(0,10); d.run(4000); bri(70); d.run(5000); assert strip0()!=want; now=strip0(); bri(71); d.run(); bri(200); d.run(); assert strip0()!=now   # gives up after 8 s, then live again
+d.turn(0,-5); d.run(1500); bri(None,'off'); d.run(); off=strip0(); bri(None,'off'); d.run(9000); assert strip0()==off; d.sent.clear()       # switched off elsewhere shows at once
+bri(160); d.run()
+# colour page: dial 1 brightness, dials 2-4 red, green, blue
+def state(**a): d.text({'id':d.sub,'type':'event','event':{'c':{'light.all_lamps':{'+':{'s':'on','a':a}}}}}); d.run()
+d.run(2500); rgb=lambda *c: ('light.turn_on',{'rgb_color':list(c)},['light.all_lamps'])
+state(rgb_color=[255,100,0],brightness=160); d.key(0,hold=900); expect(); d.shot().save(HERE+'/out/color.png')
+d.turn(3,10); d.run(300); expect(rgb(255,100,50))
+state(rgb_color=[255,99,49]); d.turn(1,-11); d.run(300); expect(rgb(255,128,64))          # own mix kept (200,100,50), sent at full scale
+for _ in range(10): d.turn(2,-1); d.run(40)
+d.run(400); c=calls(); assert 3<=len(c)<=6 and c[-1]==rgb(255,64,64),c; d.sent.clear()
+d.turn(2,-99); d.turn(3,-99); d.run(300); expect(rgb(255,0,0)); d.turn(1,-99); d.run(300); expect(rgb(255,0,0)); d.turn(1,-1); d.run(300); expect()
+d.turn(2,60); d.push(2); expect(('homeassistant.toggle',None,['light.all_lamps'])) ; d.run(400); expect()
+d.turn(0,-99); d.run(300); expect(('light.turn_on',{'brightness_pct':1},['light.all_lamps']))
+d.key(3); expect(('light.turn_on',{'color_temp_kelvin':2700},['light.all_lamps'])); state(rgb_color=[255,167,89]); d.turn(1,-1); d.run(300); expect(rgb(255,170,91))
+d.turn(3,99); d.run(20); d.sent.clear(); d.turn(3,-99); d.key(7); assert calls()==[rgb(255,170,0)],calls(); d.sent.clear()   # leaving sends the last value
+# a light that is off has no colour yet
+d.text({'id':d.sub,'type':'event','event':{'c':{'light.all_lamps':{'+':{'s':'off','a':{'brightness':None,'rgb_color':None}}}}}}); d.run(); d.key(0,hold=900); d.turn(2,-3); d.run(300); expect(); d.turn(2,4); d.run(300); expect(rgb(0,255,0)); d.shot().save(HERE+'/out/mix.png'); d.key(7); d.sent.clear()
+# state diff with removed attribute
+d.run(2500); d.text({'id':d.sub,'type':'event','event':{'c':{'light.all_lamps':{'+':{'s':'off'},'-':{'a':['brightness']}}}}}); d.run()
+d.text({'id':77,'type':'result','success':False,'error':{'code':'x','message':'Entity is read only'}}); d.run(); d.shot().save(HERE+'/out/toast.png'); d.run(4200)
+# offline: brief drop is silent, long one says so, commands are refused
+d.text('garbage'); lib.sim_drop(); d.run(3000); a=d.strip.tobytes(); d.run(2000); assert a!=d.strip.tobytes(); d.shot().save(HERE+'/out/offline.png'); d.key(1); expect(); d.run(3000)
+login(d,S); d.run(); assert d.status()['ha']=='ready'
+# hold-only key, idle dimming
+l=json.loads(json.dumps(L)); l['idle_minutes']=1; l['pages'][0]['keys'][0]={'type':'entity','entity':'cover.garage','hold':True}; l['pages'][0]['dials'][2]={'entity':'deck.brightness','step':5}
+d.layout(l); assert [m['type'] for m in d.sent][-2:]==['unsubscribe_events','subscribe_entities']; s=d.sent[-1]['id']; d.text({'id':s,'type':'event','event':{'a':{'cover.garage':{'s':'closed','a':{'friendly_name':'Garage'}}}}}); d.run(); d.sent.clear()
+d.key(0); expect(); d.key(0,hold=900); expect(('cover.toggle',None,['cover.garage']))
+d.turn(2,2); d.run(); assert d.bright[-1]==80; d.run(61000); assert d.bright[-1]==0; d.key(1); expect(); assert d.bright[-1]==80; d.key(1); assert len(calls())==1
+# thermostat
+T='climate.t5'; l['idle_minutes']=0; l['pages'][0]['dials'][3]={'entity':T}; d.layout(l); d.sub=d.sent[-1]['id']; d.run()
+def tstat(new=False,state='heat',**a):
+    a=dict(dict(hvac_action='heating',current_temperature=71,temperature=71,target_temp_low=None,target_temp_high=None,min_temp=50,max_temp=90),**a)
+    d.text({'id':d.sub,'type':'event','event':{'a':{T:{'s':state,'a':a}}} if new else {'c':{T:{'+':{'s':state,'a':a}}}}}); d.run()
+def tile(): return d.strip.crop((600,0,800,100)).copy()
+def t_calls(*c): expect(*[('climate.set_temperature',{'temperature':x},[T]) for x in c])
+tiles=[]; tstat(True); d.sent.clear()
+a=tile().tobytes(); d.run(600); assert tile().tobytes()!=a                     # moves while heating
+for _ in range(4): d.turn(3,1); d.run(200)
+expect(); d.run(900); t_calls(75); tstat(temperature=71); tiles.append(tile()); tstat(temperature=75); d.run(3000)          # one command, old report ignored
+d.push(3); d.touch(1,700); d.touch(2,700); d.run(1000); expect()                  # a bump does nothing
+d.turn(3,99); d.run(1000); t_calls(90); tstat(temperature=90); d.turn(3,1); d.run(1000); expect(); d.run(3000)
+tstat(hvac_action='idle',temperature=68,current_temperature=70); tiles.append(tile()); a=tiles[-1].tobytes(); d.run(2000); assert tile().tobytes()==a     # still when idle
+tstat(state='cool',hvac_action='cooling',temperature=70,current_temperature=76); d.run(1000); tiles.append(tile())
+tstat(state='off',hvac_action='off',temperature=None); tiles.append(tile()); d.turn(3,2); d.run(1000); expect()
+tstat(state='heat',hvac_action=None,temperature=20.5,current_temperature=19.4,min_temp=7,max_temp=30); d.turn(3,1); d.run(1000); t_calls(21); d.turn(3,1); d.run(1000); t_calls(21.5); tiles.append(tile())
+tstat(state='unavailable'); d.run(21000); tiles.append(tile())
+o=Image.new('RGB',(620,210),(60,60,60)); [o.paste(t,(5+i%3*205,5+i//3*103)) for i,t in enumerate(tiles)]; o.resize((1240,420)).save(HERE+'/out/tstat.png'); d.sent.clear()
+d.text({'type':'auth_invalid','message':'x'}); lib.sim_drop(); d.run(); assert d.status()['ha']=='bad_token'
+for n in range(0,14): d.rep([1,2,0,0,3][:n]); 
+for t in range(256): lib.sim_report(bytes([1,2,14,0,t]+[255]*9),14,d.now); lib.sim_report(bytes([1,3,14,0,t]+[255]*3),8,d.now)
+print('logic ok; key jpeg bytes',[len(v) for k,v in d.jp.items()])
+print(Image.open(io.BytesIO(d.jp[0])).size, Image.open(io.BytesIO(d.jp[0])).info.get('progressive'))
+# --- light shows: only when the layout sets them up, and the lamps come back afterwards
+hold=lambda d,a,b: (d.rep([1,0,8,0]+[int(i==a) for i in range(8)]),d.run(100),d.rep([1,0,8,0]+[int(i in(a,b)) for i in range(8)]),d.run(100),d.rep([1,0,8,0]+[0]*8))
+on=dict(C_,brightness=160,color_mode='hs',hs_color=[30,50])
+for shows,want in ((None,False),({'hold':8,'colors':5,'lights':['light.kitchen']},True)):
+    l=json.loads(json.dumps(L)); l['shows']=shows
+    d=Deck(l); d.run(); login(d,dict(S,**{'light.kitchen':('on',on)})); hold(d,7,4); d.run(3000)
+    beats=[c for c in calls() if c[0]=='light.turn_on']; assert bool(beats)==want,calls()
+    if want:
+        d.sent.clear(); d.key(0); d.run(5000); assert calls()==[('light.turn_on',{'hs_color':[30,50],'brightness':160},['light.kitchen'])],calls()
+print('light shows ok')
+# --- the starter layout works without knowing anyone's devices
+l=json.load(open(os.path.join(HERE,'../default_layout.json'))); d=Deck(l); d.run()
+d.text({'type':'auth_required'}); d.text({'type':'auth_ok'}); d.run(); assert not any(m['type']=='subscribe_entities' for m in d.sent); d.sent.clear()
+d.key(7); expect(); d.key(7,hold=900); expect(('light.turn_off',{'entity_id':'all'},None))
+d.turn(3,2); d.run(); assert d.bright[-1]==80; d.key(6); assert d.status()['page']=='more'; d.key(7); assert d.status()['page']=='home'; d.shot().save(HERE+'/out/starter.png')
+print('starter layout ok')

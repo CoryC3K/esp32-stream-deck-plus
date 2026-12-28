@@ -1,0 +1,299 @@
+{
+ "version": 1,
+ "brightness": 70,
+ "idle_minutes": 0,
+ "idle_brightness": 0,
+ "wifi_save": false,
+ "pages": [
+  {
+   "id": "home",
+   "name": "Home",
+   "keys": [
+    {
+     "type": "entity",
+     "entity": "light.all_lamps",
+     "label": "All lamps",
+     "icon": "sofa"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.fence_lights",
+     "label": "Fence",
+     "icon": "string-lights"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.window_lights",
+     "label": "Window lights",
+     "icon": "snowflake"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.garden",
+     "label": "Garden",
+     "icon": "outdoor-lamp"
+    },
+    {
+     "type": "page",
+     "page": "rooms",
+     "label": "Rooms",
+     "icon": "floor-lamp"
+    },
+    {
+     "type": "page",
+     "page": "workshop",
+     "label": "Workshop",
+     "icon": "garage"
+    },
+    {
+     "type": "page",
+     "page": "extras",
+     "label": "Extras",
+     "icon": "star"
+    },
+    {
+     "type": "action",
+     "action": "homeassistant.turn_off",
+     "targets": [
+      "light.all_lamps",
+      "light.shelf_strip",
+      "switch.picture_light",
+      "switch.printer",
+      "switch.garden",
+      "switch.workbench",
+      "switch.porch",
+      "switch.fence_lights",
+      "switch.window_lights",
+      "switch.reading_nook"
+     ],
+     "label": "All off",
+     "icon": "power",
+     "color": "#6B1512"
+    }
+   ],
+   "dials": [
+    {
+     "entity": "light.all_lamps",
+     "label": "All lamps",
+     "step": 3
+    },
+    {
+     "entity": "light.kitchen",
+     "label": "Kitchen",
+     "step": 3
+    },
+    {
+     "entity": "light.desk",
+     "label": "Desk",
+     "step": 3
+    },
+    {
+     "entity": "light.shelf_strip",
+     "label": "Shelf strip",
+     "step": 3
+    }
+   ]
+  },
+  {
+   "id": "rooms",
+   "name": "Rooms",
+   "keys": [
+    {
+     "type": "entity",
+     "entity": "light.living_room",
+     "label": "Living room",
+     "icon": "lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "light.bedroom",
+     "label": "Bedroom",
+     "icon": "floor-lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "light.study",
+     "label": "Study",
+     "icon": "lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "light.kitchen",
+     "label": "Kitchen",
+     "icon": "lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "light.desk",
+     "label": "Desk",
+     "icon": "desk-lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "light.hall",
+     "label": "Hall",
+     "icon": "image-frame"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.picture_light",
+     "label": "Picture light",
+     "icon": "piano"
+    },
+    {
+     "type": "page",
+     "page": "home",
+     "label": "Back",
+     "icon": "arrow-left"
+    }
+   ],
+   "dials": [
+    {
+     "entity": "light.living_room",
+     "label": "Living room",
+     "step": 3
+    },
+    {
+     "entity": "light.bedroom",
+     "label": "Bedroom",
+     "step": 3
+    },
+    {
+     "entity": "light.study",
+     "label": "Study",
+     "step": 3
+    },
+    {
+     "entity": "light.kitchen",
+     "label": "Kitchen",
+     "step": 3
+    }
+   ]
+  },
+  {
+   "id": "workshop",
+   "name": "Workshop",
+   "keys": [
+    {
+     "type": "entity",
+     "entity": "switch.workbench",
+     "label": "Workbench",
+     "icon": "lightbulb-fluorescent-tube"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.porch",
+     "label": "Porch",
+     "icon": "garage-open-variant"
+    },
+    {
+     "type": "entity",
+     "entity": "light.shelf_strip",
+     "label": "Shelf strip",
+     "icon": "led-strip"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.garden",
+     "label": "Garden",
+     "icon": "outdoor-lamp"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.printer",
+     "label": "Printer",
+     "icon": "desk-lamp"
+    },
+    null,
+    null,
+    {
+     "type": "page",
+     "page": "home",
+     "label": "Back",
+     "icon": "arrow-left"
+    }
+   ],
+   "dials": [
+    {
+     "entity": "light.shelf_strip",
+     "label": "Shelf strip",
+     "step": 3
+    },
+    null,
+    null,
+    null
+   ]
+  },
+  {
+   "id": "extras",
+   "name": "Extras",
+   "keys": [
+    {
+     "type": "entity",
+     "entity": "switch.fence_lights",
+     "label": "Fence",
+     "icon": "string-lights"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.window_lights",
+     "label": "Window lights",
+     "icon": "snowflake"
+    },
+    {
+     "type": "entity",
+     "entity": "switch.reading_nook",
+     "label": "Reading nook",
+     "icon": "star"
+    },
+    {
+     "type": "entity",
+     "entity": "light.shelf_strip",
+     "label": "Shelf strip",
+     "icon": "led-strip"
+    },
+    {
+     "type": "action",
+     "action": "homeassistant.turn_on",
+     "targets": [
+      "switch.fence_lights",
+      "switch.window_lights",
+      "switch.reading_nook"
+     ],
+     "label": "Scene on",
+     "icon": "string-lights",
+     "color": "#14521C"
+    },
+    {
+     "type": "action",
+     "action": "homeassistant.turn_off",
+     "targets": [
+      "switch.fence_lights",
+      "switch.window_lights",
+      "switch.reading_nook"
+     ],
+     "label": "Scene off",
+     "icon": "string-lights-off",
+     "color": "#6B1512"
+    },
+    null,
+    {
+     "type": "page",
+     "page": "home",
+     "label": "Back",
+     "icon": "arrow-left"
+    }
+   ],
+   "dials": [
+    {
+     "entity": "light.shelf_strip",
+     "label": "Shelf strip",
+     "step": 3
+    },
+    null,
+    null,
+    null
+   ]
+  }
+ ]
+}

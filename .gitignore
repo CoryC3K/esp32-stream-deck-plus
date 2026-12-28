@@ -1,0 +1,8 @@
+firmware/build/
+firmware/build_web/
+firmware/dist/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/tests/out/
+__pycache__/
+firmware/dependencies.lock

@@ -1,0 +1,42 @@
+{
+ "version": 1,
+ "brightness": 70,
+ "idle_minutes": 0,
+ "idle_brightness": 0,
+ "wifi_save": false,
+ "shows": null,
+ "pages": [
+  {"id": "home", "name": "Home",
+   "keys": [
+    {"type": "entity", "entity": "light.ceiling_lights", "label": "Ceiling", "icon": "ceiling-light"},
+    {"type": "entity", "entity": "light.kitchen_lights", "label": "Kitchen", "icon": "countertop"},
+    {"type": "entity", "entity": "light.bed_light", "label": "Bed", "icon": "bed"},
+    {"type": "entity", "entity": "switch.decorative_lights", "label": "Window lights", "icon": "string-lights"},
+    {"type": "entity", "entity": "fan.living_room_fan", "label": "Fan", "icon": "fan"},
+    {"type": "entity", "entity": "cover.garage_door", "label": "Garage door", "icon": "garage", "hold": true},
+    {"type": "page", "page": "more", "label": "More", "icon": "arrow-right"},
+    {"type": "action", "action": "light.turn_off", "data": {"entity_id": "all"}, "targets": [], "hold": true, "label": "All lights off (hold)", "icon": "power", "color": "#6B1512"}
+   ],
+   "dials": [
+    {"entity": "light.ceiling_lights", "label": "Ceiling", "step": 3},
+    {"entity": "light.kitchen_lights", "label": "Kitchen", "step": 3},
+    {"entity": "light.bed_light", "label": "Bed", "step": 3},
+    {"entity": "climate.heatpump", "label": "Heat pump", "step": 3}
+   ]},
+  {"id": "more", "name": "More",
+   "keys": [
+    {"type": "entity", "entity": "light.living_room_rgbww_lights", "label": "Living room", "icon": "sofa"},
+    {"type": "entity", "entity": "light.office_rgbw_lights", "label": "Office", "icon": "desk-lamp"},
+    {"type": "entity", "entity": "lock.front_door", "label": "Front door", "icon": "lock", "hold": true},
+    {"type": "entity", "entity": "media_player.living_room", "label": "Music", "icon": "speaker"},
+    null, null, null,
+    {"type": "page", "page": "home", "label": "Back", "icon": "arrow-left"}
+   ],
+   "dials": [
+    {"entity": "light.living_room_rgbww_lights", "label": "Living room", "step": 3},
+    {"entity": "light.office_rgbw_lights", "label": "Office", "step": 3},
+    {"entity": "media_player.living_room", "label": "Music", "step": 3},
+    {"entity": "deck.brightness", "label": "Deck brightness", "step": 5}
+   ]}
+ ]
+}

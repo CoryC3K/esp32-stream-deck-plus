@@ -1,0 +1,38 @@
+{
+ "version": 1,
+ "brightness": 70,
+ "idle_minutes": 0,
+ "idle_brightness": 0,
+ "wifi_save": false,
+ "shows": null,
+ "pages": [
+  {
+   "id": "home",
+   "name": "Home",
+   "keys": [
+    null, null, null, null, null, null,
+    {"type": "page", "page": "more", "label": "More", "icon": "arrow-right"},
+    {
+     "type": "action",
+     "action": "light.turn_off",
+     "data": {"entity_id": "all"},
+     "targets": [],
+     "hold": true,
+     "label": "All lights off (hold)",
+     "icon": "power",
+     "color": "#6B1512"
+    }
+   ],
+   "dials": [null, null, null, {"entity": "deck.brightness", "label": "Deck brightness", "step": 5}]
+  },
+  {
+   "id": "more",
+   "name": "More",
+   "keys": [
+    null, null, null, null, null, null, null,
+    {"type": "page", "page": "home", "label": "Back", "icon": "arrow-left"}
+   ],
+   "dials": [null, null, null, null]
+  }
+ ]
+}

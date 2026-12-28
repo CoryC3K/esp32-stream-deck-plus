@@ -1,0 +1,6 @@
+menu "Stream Deck"
+    config DECK_EMULATED_ETHERNET
+        bool "Use QEMU's Ethernet instead of Wi-Fi (for testing only)"
+        default n
+        select ETH_USE_OPENETH
+endmenu

@@ -1,0 +1,207 @@
+// Stream Deck + on an ESP32-S3, controlling Home Assistant over Wi-Fi.
+#include <memory>
+#include <mutex>
+#include <driver/gpio.h>
+#include <esp_event.h>
+#include <esp_log.h>
+#include <esp_netif.h>
+#include <esp_ota_ops.h>
+#include <esp_timer.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+#include "app.h"
+#include "deck_usb.h"
+#include "ha.h"
+#include "net.h"
+#include "store.h"
+#include "web.h"
+
+static const char* TAG = "main";
+extern const uint8_t mdi_ttf[] asm("_binary_mdi_ttf_start"), roboto_ttf[] asm("_binary_roboto_ttf_start");
+extern const char icons_start[] asm("_binary_icons_txt_start"), icons_end[] asm("_binary_icons_txt_end");
+extern const char default_layout[] asm("_binary_default_layout_json_start");
+
+struct Msg {
+  enum { HaText, HaDrop, Input, Attached, NewLayout, NewHa } type;
+  std::string text = {};
+  proto::Event ev = {proto::Event::KeyUp};
+  std::unique_ptr<Layout> layout = {};
+  int connection = 0;                // HaText, HaDrop: which one it came from
+};
+static QueueHandle_t queue;
+static std::mutex app_mtx;           // the app belongs to app_task; the web page only reads its status
+static App* app;
+
+static void post(Msg* m) {
+  if (xQueueSend(queue, &m, pdMS_TO_TICKS(500)) != pdTRUE) { ESP_LOGW(TAG, "busy, dropped an event"); delete m; }
+}
+static uint32_t ms() { return esp_timer_get_time() / 1000; }
+
+// Layouts saved by versions before the light shows don't mention them: use the built-in ones.
+static void add_shows(Layout& l) {
+  Layout d;
+  if (!l.shows.given && parse_layout(default_layout, d).empty()) l.shows = d.shows;
+}
+
+static bool ha_running;
+static uint32_t ha_since;             // last time it was connected or started over
+static int connection;                // counts up, so what is still queued from an older one is ignored
+static void connect_ha() {
+  const HaAddress a = ha_parse(store_get("ha"));
+  const std::string token = store_get("token");
+  ha_running = net_online() && !a.host.empty() && !token.empty();
+  if (!ha_running) return;
+  app->set_token(token);
+  ha_since = ms();
+  auto from = [n = ++connection](Msg* m) { m->connection = n; post(m); };
+  ha_start(a, [from](std::string&& s) { from(new Msg{Msg::HaText, std::move(s)}); }, [from] { from(new Msg{Msg::HaDrop}); });
+}
+
+// What to show on the touch strip while something still needs setting up.
+static void update_notice(uint32_t now) {
+  static uint32_t online_at = 0;
+  std::string t, d;
+  if (!net_online()) {
+    online_at = 0;
+    if (net_setup_mode()) {
+      t = std::string("Join Wi-Fi \"") + SETUP_SSID + "\", password: " + SETUP_PASS;
+      d = "Then open http://192.168.4.1 on that phone or computer";
+    } else { t = "Connecting to Wi-Fi"; d = store_get("ssid"); }
+  } else {
+    if (!online_at) online_at = now | 1;
+    const std::string url = "http://" + std::string(HOSTNAME) + ".local  or  http://" + net_ip();
+    if (store_get("token").empty() || store_get("ha").empty()) { t = "Connect Home Assistant from your computer"; d = url; }
+    else if (now - online_at < 8000 && now < 60000 && store_get("layout").empty()) { t = "Edit this deck at"; d = url; }
+  }
+  app->set_notice(t, d);
+  app->set_link({net_online(), net_setup_mode(), !store_get("token").empty() && !store_get("ha").empty(), store_get("ssid"),
+                 ha_parse(store_get("ha")).host, "http://" + std::string(HOSTNAME) + ".local  or  http://" + net_ip(), net_problem()});
+}
+
+static void app_task(void*) {
+  uint32_t notice_at = 0;
+  bool more = true, was_online = false;
+  for (;;) {
+    Msg* m = nullptr;
+    if (xQueueReceive(queue, &m, more ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
+      std::unique_ptr<Msg> own(m);
+      std::lock_guard g(app_mtx);
+      switch (m->type) {
+        case Msg::HaText: if (m->connection == connection) app->ha_text(m->text.data(), m->text.size()); break;
+        case Msg::HaDrop: if (m->connection == connection) app->ha_disconnected(); break;
+        case Msg::Input: app->input(m->ev, ms()); break;
+        case Msg::Attached: app->deck_attached(); break;
+        case Msg::NewLayout:
+          net_power_save(m->layout->wifi_save);
+          app->set_layout(std::move(*m->layout));
+          break;
+        case Msg::NewHa:
+          ha_stop();
+          app->ha_restart();
+          connect_ha();
+          break;
+      }
+      // Asking again with a bad token could get the deck banned, so wait for a new one.
+      if (app->ha() == App::Ha::BadToken && ha_running) { ha_running = false; ha_stop(); }
+      more = true;
+      continue;                       // input always goes before drawing
+    }
+    const uint32_t now = ms();
+    std::lock_guard g(app_mtx);
+    if (now - notice_at >= 250) {
+      notice_at = now;
+      update_notice(now);
+      if (net_online() && !was_online) {
+        was_online = true;
+        esp_ota_mark_app_valid_cancel_rollback();
+        if (!ha_running) connect_ha();
+      }
+      // The client reconnects by itself. If that has not worked for a while, start it afresh.
+      if (app->ha() == App::Ha::Ready || !net_online()) ha_since = now;
+      // Signed: connecting just above makes ha_since a little later than now.
+      if (ha_running && (int32_t)(now - ha_since) > 60000) connect_ha();
+    }
+    more = app->tick(now);
+    if (more) vTaskDelay(1);
+  }
+}
+
+static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi network
+  gpio_config_t c = {};
+  c.pin_bit_mask = 1ULL << GPIO_NUM_0;
+  c.mode = GPIO_MODE_INPUT;
+  c.pull_up_en = GPIO_PULLUP_ENABLE;
+  gpio_config(&c);
+  bool seen_up = false;               // ignore a pin that is stuck low
+  for (int held = 0;; vTaskDelay(pdMS_TO_TICKS(100))) {
+    held = gpio_get_level(GPIO_NUM_0) ? 0 : held + 1;
+    seen_up |= held == 0;
+    if (seen_up && held == 50) {
+      ESP_LOGW(TAG, "BOOT held: forgetting the Wi-Fi network");
+      store_set("ssid", "");
+      store_set("pass", "");
+      esp_restart();
+    }
+  }
+}
+
+extern "C" void app_main() {
+  log_capture_start();
+  store_init();
+  ESP_ERROR_CHECK(esp_netif_init());
+  ESP_ERROR_CHECK(esp_event_loop_create_default());
+  if (!render_init(roboto_ttf, mdi_ttf, icons_start, icons_end - icons_start)) ESP_LOGE(TAG, "fonts are damaged");
+
+  queue = xQueueCreate(64, sizeof(Msg*));
+  App::Out out;
+  out.send = ha_send;
+  out.key = deck_usb_key;
+  out.strip = deck_usb_strip;
+  out.brightness = deck_usb_brightness;
+  out.log = [](const std::string& s) { ESP_LOGW("deck", "%s", s.c_str()); };
+  app = new App(out);
+
+  Layout l;
+  std::string saved = store_get("layout");
+  std::string err = saved.empty() ? "none saved" : parse_layout(saved.c_str(), l);
+  if (!err.empty()) {
+    ESP_LOGI(TAG, "using the built-in layout (%s)", err.c_str());
+    err = parse_layout(default_layout, l);
+    if (!err.empty()) ESP_LOGE(TAG, "built-in layout: %s", err.c_str());
+  }
+  add_shows(l);
+  net_power_save_early(l.wifi_save);
+  app->set_layout(std::move(l));
+
+  net_start(store_get("ssid"), store_get("pass"));
+  deck_usb_start([](const std::vector<proto::Event>& ev) { for (auto& e : ev) post(new Msg{Msg::Input, "", e}); },
+                 [] { post(new Msg{Msg::Attached}); });
+  xTaskCreatePinnedToCore(app_task, "app", 16384, nullptr, 5, nullptr, 0);
+  xTaskCreate(button_task, "button", 3072, nullptr, 2, nullptr);
+
+  WebHooks w;
+  w.app_status = [] { std::lock_guard g(app_mtx); return app->status_json(); };
+  w.layout = [] { std::string s = store_get("layout"); return s.empty() ? std::string(default_layout) : s; };
+  w.save_layout = [](const std::string& s) -> std::string {
+    auto l = std::make_unique<Layout>();
+    std::string e = parse_layout(s.c_str(), *l);
+    if (!e.empty()) return e;
+    add_shows(*l);
+    if (!store_set("layout", s)) return "There is not enough room to save this layout.";
+    Msg* m = new Msg{Msg::NewLayout};
+    m->layout = std::move(l);
+    post(m);
+    return "";
+  };
+  w.save_ha = [](const std::string& host, const std::string& token) -> std::string {
+    if (ha_parse(host).host.empty()) return "Enter the address of Home Assistant.";
+    if (token.empty() && store_get("token").empty()) return "Paste a long-lived access token.";
+    if (!store_set("ha", host) || (!token.empty() && !store_set("token", token))) return "Could not save that.";
+    post(new Msg{Msg::NewHa});
+    return "";
+  };
+  w.input = [](const proto::Event& e) { post(new Msg{Msg::Input, "", e}); };
+  web_start(std::move(w));
+  ESP_LOGI(TAG, "ready");
+}
