@@ -19,3 +19,4 @@ void deck_usb_strip(const proto::Model& m, int x, int w, Jpeg&& j);
 void deck_usb_brightness(int percent);
 Jpeg deck_usb_frame(int slot);      // last image: 0-31 keys, 32-35 dials, 36 whole strip or the Neo's screen
 DeckInfo deck_usb_info();
+uint32_t deck_usb_beat();            // ms since boot when the USB task was last seen alive, 0 = not started

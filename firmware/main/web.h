@@ -10,4 +10,6 @@ struct WebHooks {
   std::function<void(const proto::Event&)> input;
 };
 void web_start(WebHooks h);
-void log_capture_start();
+void log_capture_start();            // keeps what was logged before a restart, but not through a power cycle
+bool web_updating();                 // a firmware update is being received
+std::string restart_reason();

@@ -9,6 +9,7 @@
 #include <esp_log.h>
 #include <esp_netif.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -66,6 +67,7 @@ static void attached(const proto::Model& m) {
   app->deck_attached(m);
 }
 
+static std::atomic<uint32_t> app_beat{0};   // when the app task was last seen alive
 static bool ha_running;
 static uint32_t ha_since;             // last time it was connected or started over
 static int connection;                // counts up, so what is still queued from an older one is ignored
@@ -105,6 +107,7 @@ static void app_task(void*) {
   uint32_t notice_at = 0;
   bool more = true, was_online = false;
   for (;;) {
+    app_beat = ms();
     Msg* m = nullptr;
     if (xQueueReceive(queue, &m, more ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
       std::unique_ptr<Msg> own(m);
@@ -149,7 +152,18 @@ static void app_task(void*) {
   }
 }
 
-static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi network
+// Nothing here should take more than a few seconds. A slow network can add up to about half a minute.
+static constexpr uint32_t STUCK_MS = 90000;
+static void check_alive() {
+  const uint32_t app_at = app_beat, usb_at = deck_usb_beat(), now = ms();   // the clock last
+  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > STUCK_MS ? "USB" : nullptr;
+  if (!who) return;
+  ESP_LOGE(TAG, "the %s task is stuck, restarting the board", who);
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_system_abort("a task is stuck");   // unlike esp_restart, does not wait for anything
+}
+
+static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi network; also the watchdog
   gpio_config_t c = {};
   c.pin_bit_mask = 1ULL << GPIO_NUM_0;
   c.mode = GPIO_MODE_INPUT;
@@ -157,6 +171,7 @@ static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi n
   gpio_config(&c);
   bool seen_up = false;               // ignore a pin that is stuck low
   for (int held = 0;; vTaskDelay(pdMS_TO_TICKS(100))) {
+    check_alive();
     held = gpio_get_level(GPIO_NUM_0) ? 0 : held + 1;
     seen_up |= held == 0;
     if (seen_up && held == 50) {
@@ -204,6 +219,7 @@ extern "C" void app_main() {
   net_start(store_get("ssid"), store_get("pass"));
   deck_usb_start([](const std::vector<proto::Event>& ev) { for (auto& e : ev) post(new Msg{Msg::Input, "", e}); },
                  [](const proto::Model& model) { Msg* m = new Msg{Msg::Attached}; m->model = &model; post(m); });
+  app_beat = ms();
   xTaskCreatePinnedToCore(app_task, "app", 16384, nullptr, 5, nullptr, 0);
   xTaskCreate(button_task, "button", 3072, nullptr, 2, nullptr);
 
