@@ -10,6 +10,7 @@
 #include "proto.h"
 #include "render.h"
 #include "show.h"
+#include "suggest.h"
 
 struct cJSON;
 
@@ -57,13 +58,15 @@ class App {
   void set_notice(const std::string& title, const std::string& detail);  // "" = none
   void set_link(Link l) { link_ = std::move(l); }                         // for the boot screen
   void ha_disconnected();
-  void ha_restart() { ha_ = Ha::Offline; offline_since_ = 0; id_ = sub_ = sub_members_ = 0; }  // new address or token
+  void ha_restart() { ha_ = Ha::Offline; offline_since_ = 0; id_ = sub_ = sub_members_ = 0; suggest_.lost(); }  // new address or token
   void ha_text(const char* json, size_t len);
   void input(const proto::Event& e, uint32_t now);
   // Does timed work and draws at most one tile. True if there is more to draw.
   bool tick(uint32_t now);
 
   Ha ha() const { return ha_; }
+  void suggest() { if (ha_ == Ha::Ready) suggest_.start(now_); }   // asks Home Assistant for lights to put on the keys
+  const Suggester& suggestions() const { return suggest_; }
   std::string status_json() const;            // entity states for the editor
 
  private:
@@ -140,6 +143,7 @@ class App {
   int sub_members_ = 0;                       // second subscription, for lamps inside the show's groups
   std::map<std::string, std::string> looks_;  // last colour of each lamp, which is not reported while it is off
   LightShow show_;
+  Suggester suggest_;
   Link link_;
   bool booting_ = true;                       // until the lights' states are known for the first time
   uint32_t boot_at_ = 0, boot_since_ = 0;     // last picture, start of the current step

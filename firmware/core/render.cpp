@@ -33,6 +33,7 @@ static int icon_codepoint(const std::string& name) {  // binary search over sort
   }
   return 0;
 }
+bool has_icon(const std::string& name) { return icon_codepoint(name); }
 
 static std::vector<int> decode(const std::string& s) {
   std::vector<int> v;

@@ -13,7 +13,7 @@ int sim_init(const uint8_t* t, const uint8_t* m, const char* ic, size_t n, Cb c,
   o.strip = [](int x, int w, Jpeg&& j) { cb(2, x, w, j.data(), j.size()); };
   o.brightness = [](int b) { cb(3, b, 0, nullptr, 0); };
   o.log = [](const std::string& s) { cb(4, 0, 0, (const uint8_t*)s.data(), s.size()); };
-  delete app; app = new App(o); app->set_token(token); app->set_version("1.8.1"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
+  delete app; app = new App(o); app->set_token(token); app->set_version("1.9.0"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
   return render_init(t, m, ic, n);
 }
 const char* sim_layout(const char* j) { static std::string e; Layout l; e = parse_layout(j, l); if (e.empty()) app->set_layout(l); return e.c_str(); }
@@ -29,6 +29,9 @@ const char* sim_status() { static std::string s; s = app->status_json(); return 
 // Before sim_init: which deck to be. 0 = not supported.
 int sim_model(int pid) { auto* m = proto::find_model(pid); if (m) model = m; return m != nullptr; }
 const char* sim_starter(const char* plus) { static std::string s; s = starter_layout(plus, *model); return s.c_str(); }
+void sim_suggest() { app->suggest(); }
+int sim_suggest_state() { return app->suggestions().state(); }
+const char* sim_fill(const char* plus) { static std::string s; s = app->suggestions().fill(starter_layout(plus, *model), *model); return s.c_str(); }
 // The keys' texts, lines separated by |, keys by newlines.
 const char* sim_message(const char* t, const char* d, int keys) {
   static std::string s; s.clear();

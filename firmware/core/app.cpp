@@ -54,7 +54,10 @@ App::App(Out o) : out_(std::move(o)), show_({
     [this](const std::string& lamp) {
       const Entity* e = find(lamp);
       return !usable(e) ? -1 : e->state == "on";
-    }}) {}
+    }}), suggest_([this](const std::string& what) {
+      out_.send("{\"id\":" + std::to_string(++id_) + "," + what + "}");
+      return id_;
+    }) {}
 
 // ---------------------------------------------------------------- layout and drawing requests
 
@@ -221,6 +224,7 @@ void App::ha_disconnected() {
   if (ha_ == Ha::Ready || !offline_since_) offline_since_ = now_ ? now_ : 1;
   ha_ = Ha::Offline;
   id_ = sub_ = sub_members_ = 0;
+  suggest_.lost();
 }
 void App::subscribe() {
   for (int* s : {&sub_, &sub_members_})
@@ -274,12 +278,16 @@ void App::ha_text(const char* json, size_t len) {
       show_.answered(id->valueint);
       for (auto* m : {&turns_, &hues_, &temps_}) for (auto& [_, t] : *m) if (id->valueint == t.call) t.call = 0;
     }
-    if (cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r, "success"))) {
+    const bool failed = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r, "success"));
+    if (cJSON_IsNumber(id) && suggest_.result(id->valueint, !failed, cJSON_GetObjectItemCaseSensitive(r, "result"))) {
+      // Not something the person did, so no message if it failed.
+    } else if (failed) {
       const cJSON* m = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "error"), "message");
       const std::string msg = cJSON_IsString(m) ? m->valuestring : "unknown error";
       out_.log("Home Assistant refused a command: " + msg);
       toast("That didn't work", msg, 4000);
     }
+  } else if (type == "event" && cJSON_IsNumber(id) && suggest_.event(id->valueint, cJSON_GetObjectItemCaseSensitive(r, "event"))) {
   } else if (type == "event" && cJSON_IsNumber(id) && id->valueint && (id->valueint == sub_ || id->valueint == sub_members_)) {
     const cJSON* ev = cJSON_GetObjectItemCaseSensitive(r, "event");
     const cJSON* c;
@@ -1075,6 +1083,7 @@ bool App::tick(uint32_t now) {
   if (ha_ != Ha::Ready) show_.lost();
   else if (show_.unfinished() && !show_.running() && got_states_) show_.restore();   // it was cut off
   show_.tick(now);
+  suggest_.tick(now);
   if (!toast_.empty() && (int32_t)(now - toast_until_) >= 0) {
     toast_.clear();
     dirty_ |= ALL_DIALS | STRIP;

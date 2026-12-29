@@ -183,6 +183,10 @@ static esp_err_t get_status(httpd_req_t* r) {
     cJSON_AddNumberToObject(o, "uptime", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(o, "free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(o, "free_psram", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    const WebHooks::Info l = hooks.layout_info();
+    cJSON_AddNumberToObject(o, "layout_rev", l.rev);
+    cJSON_AddBoolToObject(o, "filled", l.filled);
+    cJSON_AddBoolToObject(o, "filling", l.filling);
     cJSON_AddItemToObject(o, "app", cJSON_Parse(hooks.app_status().c_str()));
   }
   char* p = cJSON_PrintUnformatted(o);

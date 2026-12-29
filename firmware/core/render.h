@@ -38,6 +38,7 @@ struct BootStep {
 };
 
 // Fonts must stay in memory. icons is the sorted "name HEX\n" table.
+bool has_icon(const std::string& name);
 bool render_init(const uint8_t* text_ttf, const uint8_t* icon_ttf, const char* icons, size_t icons_len);
 Jpeg render_key(const KeyLook&, const proto::Model&);
 Jpeg render_dial(const DialLook&);                  // 200x100
