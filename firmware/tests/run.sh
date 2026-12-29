@@ -10,3 +10,4 @@ gcc -O2 -fPIC -I../core -c ../core/stb.c -o out/stb.o
 g++ -std=gnu++20 -O2 -fPIC -shared -I../core -I"$CJSON" bindings.cpp ../core/*.cpp out/cJSON.o out/stb.o -o out/deck.so
 python3 test_logic.py
 python3 test_models.py
+python3 test_fill.py

@@ -76,7 +76,7 @@ const el=(t,p={},...c)=>{const e=document.createElement(t);for(const[k,v]of Obje
 const api=async(path,o={})=>{const r=await fetch("/api/"+path,{...o,headers:{"X-Deck":"1"}});if(!r.ok)throw Error(await r.text()||"The deck did not answer.");return r};
 const DOMAINS={light:"lightbulb",switch:"toggle-switch-outline",cover:"garage",scene:"palette",script:"script-text-outline",button:"gesture-tap-button",input_button:"gesture-tap-button",fan:"fan",media_player:"speaker",lock:"lock",climate:"thermostat",vacuum:"robot-vacuum",sensor:"",binary_sensor:"eye",automation:"robot"};
 const DIALS=["light","media_player","fan","cover","climate"];
-let S={},L=null,saved="",page=0,sel=null,shape="",ents=null,entErr="",icons=[],code=new Map,view="deck",timer;
+let S={},rev,L=null,saved="",page=0,sel=null,shape="",ents=null,entErr="",icons=[],code=new Map,view="deck",timer;
 const M=()=>S.app?.model||{name:"Stream Deck +",cols:4,rows:2,dials:4,touch:0},KEYS=()=>M().cols*M().rows;
 const dom=id=>id.split(".")[0],glyph=n=>code.has(n)?String.fromCodePoint(code.get(n)):"";
 const ent=id=>ents&&ents.find(e=>e[0]===id);
@@ -88,6 +88,7 @@ async function poll(){
   try{S=await(await api("status")).json()}catch{$("#state").textContent="The deck is not answering. Trying again…";return}
   if(S.setup)return;
   const now=JSON.stringify(M());if(L&&now!==shape){const mine=dirty();shape=now;norm(L);if(!mine){L=norm(await(await api("layout")).json());saved=JSON.stringify(L);page=0}sel=null;if(view==="deck")show()}
+  if(L&&rev!==S.layout_rev){rev=S.layout_rev;if(!dirty()){const l=norm(await(await api("layout")).json());if(JSON.stringify(l)!==saved){L=l;saved=JSON.stringify(L);page=0;sel=null;if(view==="deck")show()}}}
   const h=$("#state");h.textContent="";
   const ha=S.app?.ha,part=(t,bad)=>h.append(el("span",{className:bad?"bad":""},t));
   part(S.deck?M().name+" connected":S.deck_text,!S.deck);h.append(" · ");
@@ -113,7 +114,7 @@ function haForm(){
   go.onclick=async()=>{go.disabled=true;try{
     await api("ha",{method:"POST",body:JSON.stringify({host:host.value.trim(),token:tok.value.trim()})});
     for(let i=0;i<12;i++){await new Promise(r=>setTimeout(r,1000));await poll();if(S.app?.ha==="ready"||S.app?.ha==="bad_token")break}
-    if(S.app?.ha==="ready"){say("Connected to Home Assistant.");await loadEnts();view="deck";show()}
+    if(S.app?.ha==="ready"){say("Connected to Home Assistant.");await loadEnts();for(let i=0;i<20&&S.filling;i++){await new Promise(r=>setTimeout(r,1000));await poll()}view="deck";show()}
     else say(S.app?.ha==="bad_token"?"Home Assistant rejected that token.":"No answer from that address yet. Check it, and use the IP address rather than a name.",1)}
     catch(e){say(e.message,1)}go.disabled=false};
   return el("div",{className:"panel"},el("h2",{},"Home Assistant"),el("label",{},"Address",host),el("label",{},"Long-lived access token",tok),
@@ -155,7 +156,7 @@ function deckView(){
   $("#main").className="";
   $("#main").replaceChildren(el("div",{},tabs,el("div",{id:"deck",className:m.dials?"":"plain"},keys,...(m.dials?[dials,el("div",{className:"knobs",ariaHidden:"true"},el("b"),el("b"),el("b"),el("b"))]:[]))
     ,el("p",{className:"hint"},(m.dials?"Click a key or dial":"Click a key")+" to change it. Drag a key onto another to swap them. "+(m.dials?"Swipe the deck's touch strip to change pages.":m.touch?"The two touch keys change pages.":"Hold a light's key on the deck for brightness and colors.")),over?el("p",{className:"hint"},over+(over>1?" more keys":" more key")+" on this page came from a larger deck and can't be shown on this one."):null),
-    el("div",{},el("div",{id:"warn",className:"panel",hidden:true}),sel?(sel.t==="key"?keyPanel():dialPanel()):pagePanel()));
+    el("div",{},el("div",{id:"warn",className:"panel",hidden:true}),S.filled?filledPanel():null,sel?(sel.t==="key"?keyPanel():dialPanel()):pagePanel()));
   paint();changed()}
 
 // ---- side panels
@@ -206,6 +207,9 @@ function dialPanel(){
   if(d){const r=el("input",{type:"range",min:1,max:10,value:d.step||3}),t=el("span",{},unit(d.step||3));r.oninput=()=>{d.step=+r.value;t.textContent=unit(+r.value);changed()};
     out.append(text("Label",d.label,v=>d.label=v,{maxLength:40}),dom(d.entity)==="climate"?"":el("label",{},"Speed: ",t,r),el("div",{className:"row"},el("button",{onclick:()=>{p.dials[sel.i]=null;show()}},"Clear this dial")))}
   out.append(el("p",{className:"hint"},d&&dom(d.entity)==="climate"?"Turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't switch the heat off.":white?"Turn left for warmer, right for cooler white. Push for on or off. Turning also switches the light on. Tapping the strip above it turns the light off, holding the strip sets full brightness.":hue?"Turn to go around the rainbow, push for on or off. Turning also switches the light on. Needs a color light. Tapping the strip above it turns the light off, holding the strip sets full brightness.":"Turn to dim, push for on or off. Tapping the strip above it turns the light off, holding the strip sets full brightness."));return out}
+function filledPanel(){
+  return el("div",{className:"panel"},el("h2",{},"Some of your lights to start with"),el("p",{className:"hint"},"The deck picked these from Home Assistant. Click any of them to change it."),
+    el("div",{className:"row"},el("button",{onclick:()=>{for(const p of L.pages){p.keys=p.keys.map(k=>k?.type==="entity"?null:k);p.dials=p.dials.map(d=>d&&dom(d.entity)==="light"?null:d)}sel=null;show();say("Removed. Save to deck to keep it that way.")}},"Start with empty keys")))}
 function pagePanel(){
   const p=L.pages[page],mv=n=>{const[x]=L.pages.splice(page,1);page+=n;L.pages.splice(page,0,x);show()};
   const i=el("input",{value:p.name,maxLength:30});i.oninput=()=>{p.name=i.value;$("#tabs").children[page].textContent=i.value||p.id;changed()};
@@ -236,13 +240,13 @@ async function loadEnts(){try{ents=(await(await api("entities")).json()).sort((a
 $("#settings").onclick=()=>{view="settings";show()};
 $("#undo").onclick=()=>{L=JSON.parse(saved);page=Math.min(page,L.pages.length-1);sel=null;show()};
 $("#save").onclick=async()=>{const b=JSON.stringify(L);for(const p of L.pages)for(const k of p.keys)if((k?.type==="entity"||k?.type==="adjust")&&!k.entity)return say("A key on "+p.name+" has no device yet.",1);
-  try{await api("layout",{method:"PUT",body:b});saved=b;changed();say("Saved. The deck is updated.");setTimeout(poll,700)}catch(e){say(e.message,1)}};
+  try{await api("layout",{method:"PUT",body:b});saved=b;if(S.filled){S.filled=false;show()}changed();say("Saved. The deck is updated.");setTimeout(poll,700)}catch(e){say(e.message,1)}};
 addEventListener("beforeunload",e=>{if(dirty())e.preventDefault()});
 (async()=>{
   await poll();
   if(S.setup)return wifiSetup();
   try{(await(await fetch("/icons.txt")).text()).trim().split("\n").forEach(l=>{const[n,c]=l.split(" ");icons.push(n);code.set(n,parseInt(c,16))});
-    L=norm(await(await api("layout")).json());saved=JSON.stringify(L);shape=JSON.stringify(M())}catch(e){return say(e.message,1)}
+    L=norm(await(await api("layout")).json());saved=JSON.stringify(L);shape=JSON.stringify(M());rev=S.layout_rev}catch(e){return say(e.message,1)}
   $("#settings").hidden=$("#save").hidden=false;setInterval(poll,2500);
   if(!S.has_token||!S.ha_host){view="setup";$("#main").className="single";$("#main").replaceChildren(haForm());return}
   show();await loadEnts();if(view==="deck"&&!dirty())show();

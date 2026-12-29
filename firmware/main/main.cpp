@@ -52,10 +52,44 @@ static void add_shows(Layout& l) {
 // Until a deck is plugged in, the one from last time. The web page and the starter layout depend on it.
 static std::atomic<const proto::Model*> deck{&proto::plus()};
 static std::string starter() { return starter_layout(default_layout, *deck); }
+
+// A deck whose layout was never saved gets a few lights from Home Assistant.
+// "filled" in the store marks such a layout. It is dropped again when a different deck is connected. Anything saved by a person is left alone.
+static enum { NoFill, WantFill, Filling } fill;     // these three are guarded by app_mtx
+static uint32_t filled_at;
+static int layout_rev;
+static void fill_step(uint32_t now) {
+  if (fill == NoFill || app->ha() != App::Ha::Ready) return;
+  const Suggester& s = app->suggestions();
+  if (fill == WantFill) {
+    app->suggest();
+    fill = Filling;
+  } else if (s.state() == Suggester::Idle) {
+    fill = WantFill;                 // the connection was lost in between
+  } else if (s.state() == Suggester::Done) {
+    fill = NoFill;
+    if (!store_get("layout").empty()) return;
+    const std::string made = s.fill(starter(), *deck);
+    Layout l;
+    if (made.empty() || !parse_layout(made.c_str(), l).empty()) { ESP_LOGW(TAG, "found no lights to put on the keys"); return; }
+    if (!store_set("filled", "1") || !store_set("layout", made)) return;
+    ESP_LOGI(TAG, "put some lights on the keys");
+    add_shows(l);
+    app->set_layout(std::move(l));
+    layout_rev++;
+    filled_at = now | 1;
+  }
+}
+
 static void attached(const proto::Model& m) {
   if (&m != deck) {
     deck = &m;
     store_set("model", std::to_string(m.pid));
+    if (!store_get("filled").empty()) {              // it was made for the other deck
+      store_set("layout", "");
+      store_set("filled", "");
+    }
+    if (store_get("layout").empty()) { fill = WantFill; layout_rev++; }
     Layout l;
     if (store_get("layout").empty() && parse_layout(starter().c_str(), l).empty()) {
       add_shows(l);
@@ -97,6 +131,7 @@ static void update_notice(uint32_t now) {
     const std::string url = "http://" + std::string(HOSTNAME) + ".local  or  http://" + net_ip();
     if (store_get("token").empty() || store_get("ha").empty()) { t = "Connect Home Assistant from your computer"; d = url; }
     else if (now - online_at < 8000 && now < 60000 && store_get("layout").empty()) { t = "Edit this deck at"; d = url; }
+    else if (filled_at && now - filled_at < 8000 && (*deck).dials) { t = "Here are some of your lights. Change them at"; d = url; }
   }
   app->set_notice(t, d);
   app->set_link({net_online(), net_setup_mode(), !store_get("token").empty() && !store_get("ha").empty(), store_get("ssid"),
@@ -124,6 +159,7 @@ static void app_task(void*) {
         case Msg::NewHa:
           ha_stop();
           app->ha_restart();
+          if (store_get("layout").empty()) fill = WantFill;
           connect_ha();
           break;
       }
@@ -137,6 +173,7 @@ static void app_task(void*) {
     if (now - notice_at >= 250) {
       notice_at = now;
       update_notice(now);
+      fill_step(now);
       if (net_online() && !was_online) {
         was_online = true;
         esp_ota_mark_app_valid_cancel_rollback();
@@ -212,6 +249,7 @@ extern "C" void app_main() {
     err = parse_layout(starter().c_str(), l);
     if (!err.empty()) ESP_LOGE(TAG, "built-in layout: %s", err.c_str());
   }
+  if (saved.empty()) fill = WantFill;
   add_shows(l);
   net_power_save_early(l.wifi_save);
   app->set_layout(std::move(l));
@@ -231,7 +269,13 @@ extern "C" void app_main() {
     std::string e = parse_layout(s.c_str(), *l);
     if (!e.empty()) return e;
     add_shows(*l);
-    if (!store_set("layout", s)) return "There is not enough room to save this layout.";
+    {
+      std::lock_guard g(app_mtx);
+      if (!store_set("layout", s)) return "There is not enough room to save this layout.";
+      store_set("filled", "");
+      fill = NoFill;
+      layout_rev++;
+    }
     Msg* m = new Msg{Msg::NewLayout};
     m->layout = std::move(l);
     post(m);
@@ -245,6 +289,10 @@ extern "C" void app_main() {
     return "";
   };
   w.input = [](const proto::Event& e) { post(new Msg{Msg::Input, "", e}); };
+  w.layout_info = [] {
+    std::lock_guard g(app_mtx);
+    return WebHooks::Info{layout_rev, !store_get("filled").empty(), fill != NoFill && app->ha() == App::Ha::Ready};
+  };
   web_start(std::move(w));
   ESP_LOGI(TAG, "ready");
 }

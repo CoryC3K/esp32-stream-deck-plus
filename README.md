@@ -114,10 +114,17 @@ Leave the deck unplugged until step 6.
 5. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
 6. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
 
-On a new deck six keys are empty. **All lights off** turns off every light in Home Assistant, so it only works when you hold it.
+The deck then puts up to six of your lights on its first page, so there is something to press right away. Lights you've used
+lately in Home Assistant's own app or web page come first, then one from each room, with light groups before single lamps. On a deck with dials, the
+first three that can be dimmed are also on dials 1 to 3. Only lights are picked, never switches, locks or covers. To choose everything yourself, press
+**Start with empty keys** in the editor and save. Once you have saved a layout, the deck never changes it by itself.
+
+"Used lately" needs Home Assistant 2025.10 or later and counts what the owner of the token did, at around the same time of day.
+
+**All lights off** turns off every light in Home Assistant, so it only works when you hold it.
 Dial 4 sets the deck's own brightness.
 
-**A deck without dials** starts with a **More** key, with the deck's brightness behind it. Connect the deck before you edit the layout, because
+**A deck without dials** also has a **More** key, with the deck's brightness behind it. Connect the deck before you edit the layout, because
 the editor shows the keys of the deck that was connected last.
 
 ### Finding the IP address
