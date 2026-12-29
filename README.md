@@ -197,6 +197,9 @@ You can also use the installer page again. Leave **Erase device** unticked to ke
 - **`deck.local` doesn't open, or opens another deck:** use [the board's IP address](#finding-the-ip-address).
 - **Start over with Wi-Fi:** hold the board's **BOOT** button for 5 seconds.
 - **The deck stays dark:** check the bridge and the cable, then look at **Settings**, **Log**.
+- **The board restarts after you unplug the deck:** that's intended. When a deck has been gone for about a minute, the board restarts up to
+  three times to get it back. You can plug the deck in again at any time.
+- **The deck froze or restarted:** read **Settings**, **Log** before you unplug the board. The log survives a restart, but not a power cut.
 - **Reporting a problem:** include the log, but remove your network name and addresses first.
 
 ## Privacy and security
