@@ -49,6 +49,7 @@ class App {
 
   explicit App(Out o);
 
+  void set_version(const std::string& v) { version_ = v; }   // for the boot screen
   void set_token(const std::string& t) { token_ = t; }
   void set_layout(Layout l);
   void deck_attached(const proto::Model& m);  // redraw everything
@@ -122,7 +123,7 @@ class App {
 
   Out out_;
   const proto::Model* model_ = &proto::plus();
-  std::string token_;
+  std::string token_, version_;
   Layout layout_{};
   size_t page_ = 0;
   int view_ = 0;                              // counts page changes

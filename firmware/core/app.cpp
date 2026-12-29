@@ -1171,8 +1171,8 @@ bool App::tick_keys(uint32_t now, const std::string& title, const std::string& d
   return false;
 }
 
-static BootStep boot_step(int i, int step, bool failed) {
-  static constexpr const char* names[] = {"Deck", "Wi-Fi", "Home Assistant", "Lights"};
+static BootStep boot_step(int i, int step, bool failed, const std::string& version) {
+  const std::string names[] = {version.empty() ? "Deck" : "Deck " + version, "Wi-Fi", "Home Assistant", "Lights"};
   static constexpr const char* icons[] = {"view-grid", "wifi", "home-assistant", "lightbulb-group"};
   return {i < step ? BootStep::Done : i > step ? BootStep::Waiting : failed ? BootStep::Failed : BootStep::Active, names[i], icons[i]};
 }
@@ -1230,7 +1230,7 @@ bool App::boot(uint32_t now) {
     if (dirty_ >> i & 1) {
       dirty_ &= ~(1ull << i);
       out_.key(i, i >= 4 ? render_boot_wave(i - 4, 4, progress, failed, boot_frame_, *model_)
-                         : render_boot_step(boot_step(i, step, failed), boot_frame_, *model_));
+                         : render_boot_step(boot_step(i, step, failed, version_), boot_frame_, *model_));
       return dirty_;
     }
   return false;
@@ -1268,7 +1268,7 @@ bool App::boot_keys(uint32_t now, int step, bool failed, float progress, const s
   for (int i = 0; i < n; i++)
     if (dirty_ >> i & 1) {
       dirty_ &= ~(1ull << i);
-      if (steps && i < 4) out_.key(i, render_boot_step(boot_step(i, step, failed), boot_frame_, *model_));
+      if (steps && i < 4) out_.key(i, render_boot_step(boot_step(i, step, failed, version_), boot_frame_, *model_));
       else if (!read && i >= wave) out_.key(i, render_boot_wave(i - wave, n - wave, progress, failed, boot_frame_, *model_));
       else out_.key(i, render_message(read && i >= from ? message_ : Message(), i - from, *model_));
       return dirty_;

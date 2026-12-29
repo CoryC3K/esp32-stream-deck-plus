@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_event.h>
 #include <esp_log.h>
 #include <esp_netif.h>
@@ -182,6 +183,7 @@ extern "C" void app_main() {
   out.brightness = deck_usb_brightness;
   out.log = [](const std::string& s) { ESP_LOGW("deck", "%s", s.c_str()); };
   app = new App(out);
+  app->set_version(esp_app_get_description()->version);
   if (const auto* m = proto::find_model(atoi(store_get("model").c_str()))) {
     deck = m;
     app->deck_attached(*m);
