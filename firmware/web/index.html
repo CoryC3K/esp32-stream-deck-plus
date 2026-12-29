@@ -41,6 +41,8 @@ main.single{grid-template-columns:minmax(0,520px)}
 .dial:hover:not(:disabled){background:#15171a}
 .knobs{display:grid;grid-template-columns:repeat(4,1fr);margin-top:12px;justify-items:center}
 .knobs b{width:44%;aspect-ratio:1;border-radius:50%;background:#1c1e21;border:1px solid #33373d}
+#deck.plain{padding:4%}
+#deck.plain #keys{gap:clamp(6px,1.6vw,14px);aspect-ratio:auto}
 .hint{color:var(--dim);font-size:13.5px;margin:10px 0}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:18px;min-width:0}
 label{display:block;margin:12px 0 0;font-size:14px;color:var(--dim)}
@@ -74,7 +76,8 @@ const el=(t,p={},...c)=>{const e=document.createElement(t);for(const[k,v]of Obje
 const api=async(path,o={})=>{const r=await fetch("/api/"+path,{...o,headers:{"X-Deck":"1"}});if(!r.ok)throw Error(await r.text()||"The deck did not answer.");return r};
 const DOMAINS={light:"lightbulb",switch:"toggle-switch-outline",cover:"garage",scene:"palette",script:"script-text-outline",button:"gesture-tap-button",input_button:"gesture-tap-button",fan:"fan",media_player:"speaker",lock:"lock",climate:"thermostat",vacuum:"robot-vacuum",sensor:"",binary_sensor:"eye",automation:"robot"};
 const DIALS=["light","media_player","fan","cover","climate"];
-let S={},L=null,saved="",page=0,sel=null,ents=null,entErr="",icons=[],code=new Map,view="deck",timer;
+let S={},L=null,saved="",page=0,sel=null,shape="",ents=null,entErr="",icons=[],code=new Map,view="deck",timer;
+const M=()=>S.app?.model||{name:"Stream Deck +",cols:4,rows:2,dials:4,touch:0},KEYS=()=>M().cols*M().rows;
 const dom=id=>id.split(".")[0],glyph=n=>code.has(n)?String.fromCodePoint(code.get(n)):"";
 const ent=id=>ents&&ents.find(e=>e[0]===id);
 function say(t,bad){const m=$("#msg");m.textContent=t;m.className=bad?"bad":"";m.hidden=false;clearTimeout(timer);timer=setTimeout(()=>m.hidden=true,bad?7000:3000)}
@@ -84,9 +87,10 @@ function changed(){const d=dirty();$("#save").disabled=!d;$("#undo").hidden=!d}
 async function poll(){
   try{S=await(await api("status")).json()}catch{$("#state").textContent="The deck is not answering. Trying again…";return}
   if(S.setup)return;
+  const now=JSON.stringify(M());if(L&&now!==shape){const mine=dirty();shape=now;norm(L);if(!mine){L=norm(await(await api("layout")).json());saved=JSON.stringify(L);page=0}sel=null;if(view==="deck")show()}
   const h=$("#state");h.textContent="";
   const ha=S.app?.ha,part=(t,bad)=>h.append(el("span",{className:bad?"bad":""},t));
-  part(S.deck?"Deck connected":S.deck_text,!S.deck);h.append(" · ");
+  part(S.deck?M().name+" connected":S.deck_text,!S.deck);h.append(" · ");
   part(!S.has_token||!S.ha_host?"Home Assistant not set up":ha==="ready"?"Home Assistant connected":ha==="bad_token"?"Home Assistant rejected the token":"Connecting to Home Assistant…",ha!=="ready");
   if(L&&view==="deck"&&$("#keys"))paint();
 }
@@ -98,7 +102,7 @@ async function wifiSetup(){
   ssid.setAttribute("list","nets");
   const go=el("button",{className:"main"},"Connect");
   go.onclick=async()=>{try{await api("wifi",{method:"POST",body:JSON.stringify({ssid:ssid.value.trim(),pass:pass.value})});
-    $("#main").replaceChildren(el("div",{className:"panel"},el("h2",{},"Connecting"),el("p",{},"The deck is joining "+ssid.value.trim()+". This hotspot turns off."),el("p",{},"Go back to your normal Wi-Fi and open http://deck.local, or the address shown on the deck's touch strip."),el("p",{className:"hint"},"If it can't connect, this hotspot comes back after two minutes.")))}catch(e){say(e.message,1)}};
+    $("#main").replaceChildren(el("div",{className:"panel"},el("h2",{},"Connecting"),el("p",{},"The deck is joining "+ssid.value.trim()+". This hotspot turns off."),el("p",{},"Go back to your normal Wi-Fi and open http://deck.local, or the address shown on the deck."),el("p",{className:"hint"},"If it can't connect, this hotspot comes back after two minutes.")))}catch(e){say(e.message,1)}};
   $("#main").className="single";
   $("#main").replaceChildren(el("div",{className:"panel"},el("h2",{},"Connect the deck to Wi-Fi"),el("label",{},"Network (2.4 GHz)",ssid),nets,el("label",{},"Password",pass),el("div",{className:"row"},go)));
   try{for(const n of await(await api("scan")).json())nets.append(el("option",{value:n}))}catch{}
@@ -122,18 +126,19 @@ function lookKey(k){
   const st=S.app?.states||{},s=k.entity?st[k.entity]:undefined,e=k.entity&&ent(k.entity);
   const r={label:k.label||(e?e[1]:k.entity||""),icon:k.icon,bg:"#000",fg:"#a8a8a8"};
   if(k.type==="page"){r.bg="#123a6b";r.fg="#fff"}
+  if(k.type==="adjust"){r.bg="#1c1c1c";r.fg="#fff";if(!r.icon)r.icon=k.step<0?"minus":"plus";if(missing(k.entity)){r.fg="#ff8a78";r.icon="help-circle-outline"}}
   if(k.type==="action"){r.bg=k.color||"#2a2a2a";r.fg="#fff"}
   if(k.type==="entity"){if(["on","open","opening","closing","unlocked","playing","home","heat","cool"].includes(s)){r.bg=k.color||"#a86400";r.fg="#fff"}if(missing(k.entity)){r.fg="#ff8a78";r.icon="help-circle-outline"}else if(dom(k.entity)==="sensor"&&s!=null){r.icon="";r.value=s;r.fg="#fff"}}
   return r}
 const missing=id=>id!=="deck.brightness"&&(ents?!ent(id)&&S.app?.states?.[id]==null:S.app?.states?.[id]===null);
 function paint(){
   const p=L.pages[page];
-  p.keys.forEach((k,i)=>{const b=$("#keys").children[i],l=lookKey(k);b.className="key"+(l.empty?" empty":"")+(sel?.t==="key"&&sel.i===i?" sel":"");
+  p.keys.slice(0,KEYS()).forEach((k,i)=>{const b=$("#keys").children[i],l=lookKey(k);b.className="key"+(l.empty?" empty":"")+(sel?.t==="key"&&sel.i===i?" sel":"");
     b.style.background=l.bg||"";b.style.color=l.fg||"";b.ariaLabel="Key "+(i+1)+(l.empty?", empty":", "+l.label);
     b.replaceChildren(...(l.empty?[]:[l.value!=null?el("b",{},l.value):l.icon?el("i",{},glyph(l.icon)):null,l.label?el("span",{},l.label):null].filter(Boolean)))});
-  p.dials.forEach((d,i)=>{const b=$("#dials").children[i];b.className="dial"+(sel?.t==="dial"&&sel.i===i?" sel":"");b.ariaLabel="Dial "+(i+1);
+  if(M().dials)p.dials.forEach((d,i)=>{const b=$("#dials").children[i];b.className="dial"+(sel?.t==="dial"&&sel.i===i?" sel":"");b.ariaLabel="Dial "+(i+1);
     b.textContent=d?(d.label||(ent(d.entity)||[])[1]||(d.entity==="deck.brightness"?"Deck":d.entity)):"+";b.style.color=d?(missing(d.entity)?"#ff8a78":"#e6e6e6"):"#4b5057"});
-  const bad=[];L.pages.forEach((p,pi)=>{const chk=(x,t,i)=>{if(x?.entity&&missing(x.entity))bad.push({pi,t,i,x})};p.keys.forEach((k,i)=>chk(k,"key",i));p.dials.forEach((d,i)=>chk(d,"dial",i))});
+  const bad=[];L.pages.forEach((p,pi)=>{const chk=(x,t,i)=>{if(x?.entity&&missing(x.entity))bad.push({pi,t,i,x})};p.keys.slice(0,KEYS()).forEach((k,i)=>chk(k,"key",i));if(M().dials)p.dials.forEach((d,i)=>chk(d,"dial",i))});
   const w=$("#warn");w.hidden=!bad.length;if(bad.length&&w.dataset.n!==JSON.stringify(bad)){w.dataset.n=JSON.stringify(bad);
     w.replaceChildren(el("h2",{},"Not found in Home Assistant"),el("p",{className:"hint"},"These were renamed or removed there. Pick each one to choose its replacement."),
     el("div",{className:"chips"},...bad.map(b=>el("button",{onclick:()=>{page=b.pi;sel={t:b.t,i:b.i};show()}},L.pages[b.pi].name+": "+(b.x.label||b.x.entity)))))}
@@ -141,14 +146,15 @@ function paint(){
 function deckView(){
   const p=L.pages[page],tabs=el("div",{id:"tabs",role:"tablist"},...L.pages.map((p,i)=>el("button",{role:"tab",ariaSelected:String(i===page),onclick:()=>{page=i;sel=null;show()}},p.name||p.id)),
     el("button",{title:"Add a page",ariaLabel:"Add a page",onclick:()=>{if(L.pages.length>=24)return say("There is room for 24 pages.",1);let n=1;while(L.pages.some(p=>p.id==="page"+n))n++;
-      L.pages.push({id:"page"+n,name:"New page",keys:[null,null,null,null,null,null,null,{type:"page",page:L.pages[0].id,label:"Back",icon:"arrow-left"}],dials:[null,null,null,null]});page=L.pages.length-1;sel=null;show()}},"+"));
-  const keys=el("div",{id:"keys"},...p.keys.map((_,i)=>{const b=el("button",{draggable:true,onclick:()=>{sel={t:"key",i};show()}});
+      L.pages.push({id:"page"+n,name:"New page",keys:[...Array(KEYS()-1).fill(null),{type:"page",page:L.pages[0].id,label:"Back",icon:"arrow-left"}],dials:[null,null,null,null]});norm(L);page=L.pages.length-1;sel=null;show()}},"+")),m=M(),over=p.keys.slice(KEYS()).filter(Boolean).length;
+  const keys=el("div",{id:"keys"},...p.keys.slice(0,KEYS()).map((_,i)=>{const b=el("button",{draggable:true,onclick:()=>{sel={t:"key",i};show()}});
     b.ondragstart=e=>e.dataTransfer.setData("text/plain",String(i));b.ondragover=e=>{e.preventDefault();b.classList.add("over")};b.ondragleave=()=>b.classList.remove("over");
-    b.ondrop=e=>{e.preventDefault();const j=+e.dataTransfer.getData("text/plain");if(j>=0&&j<8){[p.keys[i],p.keys[j]]=[p.keys[j],p.keys[i]];sel={t:"key",i};show()}};return b}));
+    b.ondrop=e=>{e.preventDefault();const j=+e.dataTransfer.getData("text/plain");if(j>=0&&j<KEYS()){[p.keys[i],p.keys[j]]=[p.keys[j],p.keys[i]];sel={t:"key",i};show()}};return b}));
   const dials=el("div",{id:"dials"},...p.dials.map((_,i)=>el("button",{onclick:()=>{sel={t:"dial",i};show()}})));
+  keys.style.gridTemplateColumns="repeat("+m.cols+",1fr)";
   $("#main").className="";
-  $("#main").replaceChildren(el("div",{},tabs,el("div",{id:"deck"},keys,dials,el("div",{className:"knobs",ariaHidden:"true"},el("b"),el("b"),el("b"),el("b")))
-    ,el("p",{className:"hint"},"Click a key or dial to change it. Drag a key onto another to swap them. Swipe the deck's touch strip to change pages.")),
+  $("#main").replaceChildren(el("div",{},tabs,el("div",{id:"deck",className:m.dials?"":"plain"},keys,...(m.dials?[dials,el("div",{className:"knobs",ariaHidden:"true"},el("b"),el("b"),el("b"),el("b"))]:[]))
+    ,el("p",{className:"hint"},(m.dials?"Click a key or dial":"Click a key")+" to change it. Drag a key onto another to swap them. "+(m.dials?"Swipe the deck's touch strip to change pages.":m.touch?"The two touch keys change pages.":"Hold a light's key on the deck for brightness and colors.")),over?el("p",{className:"hint"},over+(over>1?" more keys":" more key")+" on this page came from a larger deck and can't be shown on this one."):null),
     el("div",{},el("div",{id:"warn",className:"panel",hidden:true}),sel?(sel.t==="key"?keyPanel():dialPanel()):pagePanel()));
   paint();changed()}
 
@@ -168,13 +174,19 @@ function iconPicker(k){
     box.replaceChildren(el("button",{title:"No icon",ariaLabel:"No icon",style:"font:13px system-ui",onclick:()=>{delete k.icon;show()}},"None"),...m.slice(0,120).map(n=>el("button",{title:n,ariaLabel:n,onclick:()=>{k.icon=n;lab.firstChild.textContent="Icon: "+n;paint();changed()}},glyph(n))))};
   q.oninput=fill;fill();return el("div",{},lab,box)}
 function keyPanel(){
-  const p=L.pages[page],k=p.keys[sel.i],type=el("select",{},...[["empty","Nothing"],["entity","Control or show a device"],["page","Open a page"],["action","Run an action on several devices"]].map(([v,t])=>el("option",{value:v},t)));
+  const p=L.pages[page],k=p.keys[sel.i],type=el("select",{},...[["empty","Nothing"],["entity","Control or show a device"],["page","Open a page"],["adjust","Turn something up or down"],["action","Run an action on several devices"]].map(([v,t])=>el("option",{value:v},t)));
   type.value=k?.type||"empty";
-  type.onchange=()=>{const o=k||{};p.keys[sel.i]={empty:null,entity:{type:"entity",entity:"",label:"",icon:""},page:{type:"page",page:L.pages[0].id,label:L.pages[0].name,icon:"folder"},action:{type:"action",action:"homeassistant.turn_off",targets:[],label:"",icon:"power",color:"#6b1512"}}[type.value];
+  type.onchange=()=>{const o=k||{};p.keys[sel.i]={empty:null,entity:{type:"entity",entity:"",label:"",icon:""},page:{type:"page",page:L.pages[0].id,label:L.pages[0].name,icon:"folder"},adjust:{type:"adjust",entity:"",step:10,label:"",icon:"plus"},action:{type:"action",action:"homeassistant.turn_off",targets:[],label:"",icon:"power",color:"#6b1512"}}[type.value];
     if(p.keys[sel.i]&&o.label){p.keys[sel.i].label=o.label;p.keys[sel.i].icon=o.icon||p.keys[sel.i].icon}show()};
   const out=el("div",{className:"panel"},el("h2",{},"Key "+(sel.i+1)),el("label",{},"What it does",type));if(!k)return out;
   if(k.type==="entity")out.append(picker(k.entity,()=>true,e=>{const old=ent(k.entity),auto=!k.label||old&&k.label===old[1];k.entity=e[0];if(auto)k.label=e[1];if(!k.icon)k.icon=DOMAINS[dom(e[0])]??"";
     if(["cover","lock"].includes(dom(e[0])))k.hold=true;show()}));
+  if(k.type==="adjust"){
+    const way=el("select",{},el("option",{value:"1"},"Up: brighter, louder, warmer"),el("option",{value:"-1"},"Down: dimmer, quieter, cooler")),n=Math.abs(k.step||10),r=el("input",{type:"range",min:1,max:50,value:n}),t=el("span",{},n+"%");
+    way.value=k.step<0?"-1":"1";way.onchange=()=>{k.step=+way.value*r.value;if(["plus","minus",""].includes(k.icon||""))k.icon=k.step<0?"minus":"plus";show()};
+    r.oninput=()=>{k.step=+way.value*r.value;t.textContent=r.value+"%";changed()};
+    out.append(el("label",{},"Direction",way),picker(k.entity,x=>DIALS.includes(x)||x==="deck",e=>{const old=ent(k.entity),auto=!k.label||old&&k.label===old[1];k.entity=e[0];if(auto)k.label=e[0]==="deck.brightness"?"Deck":e[1];show()},[["deck.brightness","Deck brightness","","This deck"]]),
+      dom(k.entity)==="climate"?el("p",{className:"hint"},"Changes the set temperature by one step. It is sent when you stop pressing."):el("label",{},"Change per press: ",t,r),el("p",{className:"hint"},"Hold the key on the deck to keep going."))}
   if(k.type==="page"){const s=el("select",{},...L.pages.map(p=>el("option",{value:p.id},p.name)));s.value=k.page;s.onchange=()=>{k.page=s.value;k.label=s.selectedOptions[0].text;show()};out.append(el("label",{},"Page",s))}
   if(k.type==="action"){k.targets||=[];
     const s=el("input",{value:k.action,list:"acts"});s.setAttribute("list","acts");s.oninput=()=>{k.action=s.value.trim();changed()};
@@ -219,18 +231,18 @@ function settingsView(){
     el("div",{className:"panel"},el("h2",{},"Log"),el("div",{className:"row"},el("button",{onclick:async()=>{try{log.textContent=await(await api("log")).text();log.hidden=false;log.scrollTop=log.scrollHeight}catch(e){say(e.message,1)}}},"Show recent messages")),log)));
   changed()}
 function show(){view==="deck"?deckView():settingsView()}
-const norm=l=>{l.pages.forEach(p=>{p.keys=Array.from({length:8},(_,i)=>p.keys?.[i]||null);p.dials=Array.from({length:4},(_,i)=>p.dials?.[i]||null)});return l};
+const norm=l=>{l.pages.forEach(p=>{p.keys=Array.from({length:Math.max(KEYS(),p.keys?.length||0)},(_,i)=>p.keys?.[i]||null);p.dials=Array.from({length:4},(_,i)=>p.dials?.[i]||null)});return l};
 async function loadEnts(){try{ents=(await(await api("entities")).json()).sort((a,b)=>a[1].localeCompare(b[1]));entErr=""}catch(e){ents=null;entErr=e.message}}
 $("#settings").onclick=()=>{view="settings";show()};
 $("#undo").onclick=()=>{L=JSON.parse(saved);page=Math.min(page,L.pages.length-1);sel=null;show()};
-$("#save").onclick=async()=>{const b=JSON.stringify(L);for(const p of L.pages)for(const k of p.keys)if(k?.type==="entity"&&!k.entity)return say("A key on "+p.name+" has no device yet.",1);
+$("#save").onclick=async()=>{const b=JSON.stringify(L);for(const p of L.pages)for(const k of p.keys)if((k?.type==="entity"||k?.type==="adjust")&&!k.entity)return say("A key on "+p.name+" has no device yet.",1);
   try{await api("layout",{method:"PUT",body:b});saved=b;changed();say("Saved. The deck is updated.");setTimeout(poll,700)}catch(e){say(e.message,1)}};
 addEventListener("beforeunload",e=>{if(dirty())e.preventDefault()});
 (async()=>{
   await poll();
   if(S.setup)return wifiSetup();
   try{(await(await fetch("/icons.txt")).text()).trim().split("\n").forEach(l=>{const[n,c]=l.split(" ");icons.push(n);code.set(n,parseInt(c,16))});
-    L=norm(await(await api("layout")).json());saved=JSON.stringify(L)}catch(e){return say(e.message,1)}
+    L=norm(await(await api("layout")).json());saved=JSON.stringify(L);shape=JSON.stringify(M())}catch(e){return say(e.message,1)}
   $("#settings").hidden=$("#save").hidden=false;setInterval(poll,2500);
   if(!S.has_token||!S.ha_host){view="setup";$("#main").className="single";$("#main").replaceChildren(haForm());return}
   show();await loadEnts();if(view==="deck"&&!dirty())show();

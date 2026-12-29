@@ -26,7 +26,7 @@ cp build/ota_data_initial.bin "$F/ota-data.bin"
 cp build/streamdeck.bin "$F/streamdeck.bin"
 cat > ../docs/manifest.json <<JSON
 {
-  "name": "Stream Deck + for Home Assistant",
+  "name": "Stream Deck for Home Assistant",
   "version": "$(cat version.txt)",
   "new_install_prompt_erase": true,
   "new_install_improv_wait_time": 0,

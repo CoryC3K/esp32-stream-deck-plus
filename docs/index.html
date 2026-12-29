@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stream Deck + installer</title>
+<title>Stream Deck installer</title>
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
@@ -19,6 +19,9 @@ button{font:600 18px/1 system-ui,sans-serif;background:#ffc45c;color:#2b1c00;bor
 button:hover{background:#ffd382}
 :focus-visible{outline:3px solid #1c6fd1;outline-offset:3px}
 .top :focus-visible{outline-color:#fff}
+.new{background:#e6f0fb;border-bottom:1px solid #c4d8ee}
+.new .wrap{padding-block:30px}
+.new p:last-child{margin:0}
 .warn{background:#6b1512;color:#fff}
 .warn .wrap{padding-block:30px}
 .warn p:last-child{margin:0}
@@ -36,7 +39,7 @@ footer .wrap{padding-block:24px}
 <body>
 <header class="top"><div class="wrap">
   <div>
-    <h1>Stream Deck + for Home Assistant, with no computer in between</h1>
+    <h1>Stream Deck for Home Assistant, with no computer in between</h1>
     <p>This installs the firmware on an ESP32-S3 board with 16 MB of flash and 8 MB of PSRAM (N16R8). Connect the board's <strong>COM</strong> port to this computer first.</p>
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">Install</button>
@@ -47,6 +50,12 @@ footer .wrap{padding-block:24px}
   </div>
   <img src="images/deck-home.png" width="800" height="460" alt="A Stream Deck + layout with keys for lights, a fan and a garage door, and dimmers and a thermostat on the touch strip">
 </div></header>
+
+<section class="new"><div class="wrap">
+  <h2>New: more Stream Decks, and testers wanted</h2>
+  <p>Besides the Stream Deck +, the firmware now has support for the <strong>MK.2, V2, XL, Neo, Mini and the first Stream Deck</strong>. For those models it has only run in a simulator so far.</p>
+  <p>Do you have one? Please try it and <a href="https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&amp;body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A">tell me how it went</a>, whether it works or not.</p>
+</div></section>
 
 <section class="warn"><div class="wrap">
   <h2>Never plug the USB port into a computer or charger after soldering</h2>
@@ -67,7 +76,7 @@ footer .wrap{padding-block:24px}
 </main>
 
 <footer><div class="wrap">
-  <p>Tested on two boards and one Stream Deck +. A hobby project, not made or endorsed by Elgato, Espressif or Home Assistant. <a class="repo" href="https://github.com">Source code, guide and licenses</a></p>
+  <p>Tested on two boards and one Stream Deck +. Models with keys only (MK.2, V2, XL, Neo, Mini and the original) are supported but have not been tried on a real one yet. A hobby project, not made or endorsed by Elgato, Espressif or Home Assistant. <a class="repo" href="https://github.com">Source code, guide and licenses</a></p>
 </div></footer>
 <script>
 fetch("manifest.json").then(r=>r.json()).then(m=>{document.getElementById("v").textContent=m.version});

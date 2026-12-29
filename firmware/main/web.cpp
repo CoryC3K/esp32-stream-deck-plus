@@ -1,9 +1,11 @@
 #include "web.h"
 #include <algorithm>
+#include <atomic>
 #include <cJSON.h>
 #include <cstring>
 #include <vector>
 #include <esp_app_desc.h>
+#include <esp_attr.h>
 #include <esp_app_format.h>
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
@@ -11,6 +13,7 @@
 #include <esp_http_server.h>
 #include <esp_log.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -29,10 +32,12 @@ FILE(icons_txt_gz);
 FILE(mdi_woff2);
 
 // ---------------------------------------------------------------- recent log lines, for the web page
-static char* ring;
+// Not cleared by a restart, so that the reason for one can still be read afterwards.
 static constexpr size_t RING = 32768;
-static size_t ring_pos;
-static bool ring_full;
+static constexpr uint32_t RING_MAGIC = 0x10660001;
+__NOINIT_ATTR static char ring[RING];
+__NOINIT_ATTR static size_t ring_pos;
+__NOINIT_ATTR static uint32_t ring_full, ring_magic;
 static portMUX_TYPE ring_mux = portMUX_INITIALIZER_UNLOCKED;
 static int log_hook(const char* f, va_list v) {
   char line[200];
@@ -44,16 +49,37 @@ static int log_hook(const char* f, va_list v) {
     portENTER_CRITICAL(&ring_mux);
     for (int i = 0; i < n; i++) {
       ring[ring_pos++] = line[i];
-      if (ring_pos == RING) { ring_pos = 0; ring_full = true; }
+      if (ring_pos == RING) { ring_pos = 0; ring_full = 1; }
     }
     portEXIT_CRITICAL(&ring_mux);
   }
   return vprintf(f, v);
 }
 void log_capture_start() {
-  ring = (char*)heap_caps_calloc(1, RING, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (ring) esp_log_set_vprintf(log_hook);
+  if (ring_magic != RING_MAGIC || ring_pos >= RING || ring_full > 1 || esp_reset_reason() == ESP_RST_POWERON) {
+    ring_magic = RING_MAGIC;
+    ring_pos = ring_full = 0;
+  } else {                                      // whatever a crash may have left behind
+    for (size_t i = 0; i < (ring_full ? RING : ring_pos); i++)
+      if ((unsigned char)ring[i] < 32 && !strchr("\r\n\t\033", ring[i] ? ring[i] : 'x')) ring[i] = '?';
+  }
+  esp_log_set_vprintf(log_hook);
+  ESP_LOGW(TAG, "======== started, reason: %s ========", restart_reason().c_str());
 }
+std::string restart_reason() {
+  switch (const int r = esp_reset_reason()) {
+    case ESP_RST_POWERON: return "power on";
+    case ESP_RST_SW: return "restarted by the firmware";
+    case ESP_RST_PANIC: return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "watchdog";
+    case ESP_RST_BROWNOUT: return "power too low";
+    default: return "code " + std::to_string(r);
+  }
+}
+static std::atomic<bool> updating{false};
+bool web_updating() { return updating; }
 
 // ---------------------------------------------------------------- helpers
 static esp_err_t fail(httpd_req_t* r, const char* status, const std::string& why) {
@@ -143,6 +169,7 @@ static esp_err_t get_status(httpd_req_t* r) {
   cJSON* o = cJSON_CreateObject();
   cJSON_AddStringToObject(o, "version", esp_app_get_description()->version);
   cJSON_AddBoolToObject(o, "setup", from_hotspot(r));
+  cJSON_AddStringToObject(o, "restart_reason", restart_reason().c_str());
   if (!from_hotspot(r)) {
     DeckInfo d = deck_usb_info();
     cJSON_AddBoolToObject(o, "deck", d.attached);
@@ -256,6 +283,7 @@ static esp_err_t get_entities(httpd_req_t* r) {
 
 static esp_err_t post_update(httpd_req_t* r) {
   if (!guard(r)) return ESP_OK;
+  struct Busy { Busy() { updating = true; } ~Busy() { updating = false; } } busy;
   const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
   esp_ota_handle_t h;
   if (!part || r->content_len < 100000 || r->content_len > part->size) return fail(r, "400 Bad Request", "That is not a firmware update file.");
@@ -305,7 +333,7 @@ static esp_err_t get_frame(httpd_req_t* r) {
   if (!guard(r)) return ESP_OK;
   Jpeg j = deck_usb_frame(atoi(r->uri + strlen("/api/frame/")));
   if (j.empty()) return fail(r, "404 Not Found", "Nothing drawn yet.");
-  httpd_resp_set_type(r, "image/jpeg");
+  httpd_resp_set_type(r, j[0] == 'B' ? "image/bmp" : "image/jpeg");
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
   return httpd_resp_send(r, (const char*)j.data(), j.size());
 }
@@ -316,7 +344,7 @@ static esp_err_t post_input(httpd_req_t* r) {
   cJSON* o = cJSON_Parse(b.c_str());
   auto num = [&](const char* k) { const cJSON* v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsNumber(v) ? v->valueint : 0; };
   const int t = num("type"), i = num("index");
-  const bool ok = o && t >= 0 && t <= proto::Event::Swipe && i >= 0 && i < (t <= 1 ? 8 : 4);
+  const bool ok = o && t >= 0 && t <= proto::Event::Swipe && i >= 0 && i < (t <= 1 ? proto::MAX_KEYS : proto::DIALS);
   if (ok) {
     proto::Event e{(proto::Event::Type)t};
     e.index = i; e.value = num("value"); e.x = num("x"); e.x2 = num("x2");

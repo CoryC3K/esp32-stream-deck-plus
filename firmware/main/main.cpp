@@ -1,11 +1,15 @@
-// Stream Deck + on an ESP32-S3, controlling Home Assistant over Wi-Fi.
+// Stream Deck on an ESP32-S3, controlling Home Assistant over Wi-Fi.
+#include <atomic>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_event.h>
 #include <esp_log.h>
 #include <esp_netif.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
@@ -27,6 +31,7 @@ struct Msg {
   std::string text = {};
   proto::Event ev = {proto::Event::KeyUp};
   std::unique_ptr<Layout> layout = {};
+  const proto::Model* model = nullptr;   // Attached
   int connection = 0;                // HaText, HaDrop: which one it came from
 };
 static QueueHandle_t queue;
@@ -44,6 +49,25 @@ static void add_shows(Layout& l) {
   if (!l.shows.given && parse_layout(default_layout, d).empty()) l.shows = d.shows;
 }
 
+// Until a deck is plugged in, the one from last time. The web page and the starter layout depend on it.
+static std::atomic<const proto::Model*> deck{&proto::plus()};
+static std::string starter() { return starter_layout(default_layout, *deck); }
+static void attached(const proto::Model& m) {
+  if (&m != deck) {
+    deck = &m;
+    store_set("model", std::to_string(m.pid));
+    Layout l;
+    if (store_get("layout").empty() && parse_layout(starter().c_str(), l).empty()) {
+      add_shows(l);
+      app->deck_attached(m);
+      app->set_layout(std::move(l));
+      return;
+    }
+  }
+  app->deck_attached(m);
+}
+
+static std::atomic<uint32_t> app_beat{0};   // when the app task was last seen alive
 static bool ha_running;
 static uint32_t ha_since;             // last time it was connected or started over
 static int connection;                // counts up, so what is still queued from an older one is ignored
@@ -83,6 +107,7 @@ static void app_task(void*) {
   uint32_t notice_at = 0;
   bool more = true, was_online = false;
   for (;;) {
+    app_beat = ms();
     Msg* m = nullptr;
     if (xQueueReceive(queue, &m, more ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
       std::unique_ptr<Msg> own(m);
@@ -91,7 +116,7 @@ static void app_task(void*) {
         case Msg::HaText: if (m->connection == connection) app->ha_text(m->text.data(), m->text.size()); break;
         case Msg::HaDrop: if (m->connection == connection) app->ha_disconnected(); break;
         case Msg::Input: app->input(m->ev, ms()); break;
-        case Msg::Attached: app->deck_attached(); break;
+        case Msg::Attached: attached(*m->model); break;
         case Msg::NewLayout:
           net_power_save(m->layout->wifi_save);
           app->set_layout(std::move(*m->layout));
@@ -127,7 +152,18 @@ static void app_task(void*) {
   }
 }
 
-static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi network
+// Nothing here should take more than a few seconds. A slow network can add up to about half a minute.
+static constexpr uint32_t STUCK_MS = 90000;
+static void check_alive() {
+  const uint32_t app_at = app_beat, usb_at = deck_usb_beat(), now = ms();   // the clock last
+  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > STUCK_MS ? "USB" : nullptr;
+  if (!who) return;
+  ESP_LOGE(TAG, "the %s task is stuck, restarting the board", who);
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_system_abort("a task is stuck");   // unlike esp_restart, does not wait for anything
+}
+
+static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi network; also the watchdog
   gpio_config_t c = {};
   c.pin_bit_mask = 1ULL << GPIO_NUM_0;
   c.mode = GPIO_MODE_INPUT;
@@ -135,6 +171,7 @@ static void button_task(void*) {      // hold BOOT for 5 s to forget the Wi-Fi n
   gpio_config(&c);
   bool seen_up = false;               // ignore a pin that is stuck low
   for (int held = 0;; vTaskDelay(pdMS_TO_TICKS(100))) {
+    check_alive();
     held = gpio_get_level(GPIO_NUM_0) ? 0 : held + 1;
     seen_up |= held == 0;
     if (seen_up && held == 50) {
@@ -156,18 +193,23 @@ extern "C" void app_main() {
   queue = xQueueCreate(64, sizeof(Msg*));
   App::Out out;
   out.send = ha_send;
-  out.key = deck_usb_key;
-  out.strip = deck_usb_strip;
+  out.key = [](int k, Jpeg&& j) { deck_usb_key(app->model(), k, std::move(j)); };
+  out.strip = [](int x, int w, Jpeg&& j) { deck_usb_strip(app->model(), x, w, std::move(j)); };
   out.brightness = deck_usb_brightness;
   out.log = [](const std::string& s) { ESP_LOGW("deck", "%s", s.c_str()); };
   app = new App(out);
+  app->set_version(esp_app_get_description()->version);
+  if (const auto* m = proto::find_model(atoi(store_get("model").c_str()))) {
+    deck = m;
+    app->deck_attached(*m);
+  }
 
   Layout l;
   std::string saved = store_get("layout");
   std::string err = saved.empty() ? "none saved" : parse_layout(saved.c_str(), l);
   if (!err.empty()) {
     ESP_LOGI(TAG, "using the built-in layout (%s)", err.c_str());
-    err = parse_layout(default_layout, l);
+    err = parse_layout(starter().c_str(), l);
     if (!err.empty()) ESP_LOGE(TAG, "built-in layout: %s", err.c_str());
   }
   add_shows(l);
@@ -176,13 +218,14 @@ extern "C" void app_main() {
 
   net_start(store_get("ssid"), store_get("pass"));
   deck_usb_start([](const std::vector<proto::Event>& ev) { for (auto& e : ev) post(new Msg{Msg::Input, "", e}); },
-                 [] { post(new Msg{Msg::Attached}); });
+                 [](const proto::Model& model) { Msg* m = new Msg{Msg::Attached}; m->model = &model; post(m); });
+  app_beat = ms();
   xTaskCreatePinnedToCore(app_task, "app", 16384, nullptr, 5, nullptr, 0);
   xTaskCreate(button_task, "button", 3072, nullptr, 2, nullptr);
 
   WebHooks w;
   w.app_status = [] { std::lock_guard g(app_mtx); return app->status_json(); };
-  w.layout = [] { std::string s = store_get("layout"); return s.empty() ? std::string(default_layout) : s; };
+  w.layout = [] { std::string s = store_get("layout"); return s.empty() ? starter() : s; };
   w.save_layout = [](const std::string& s) -> std::string {
     auto l = std::make_unique<Layout>();
     std::string e = parse_layout(s.c_str(), *l);

@@ -3,13 +3,16 @@
 #include <cJSON.h>
 #include <cmath>
 #include <cstdlib>
+#include <tuple>
 
 static constexpr uint32_t HOLD_MS = 700, SEND_EVERY = 100, ANSWER = 1000, SETTLE = 450, KEEP = 2000, KEEP_LIGHT = 8000, KEEP_CLIMATE = 20000, SETTLE_CLIMATE = 800, FRAME = 250, OFFLINE_GRACE = 4000;
 static constexpr int COLOR_STEP = 5;          // of 255, per click
 static constexpr uint32_t NAME_MS = 1500;     // how long a dial shows the name of its new mode
 static constexpr int TEMP_STEP = 50;          // kelvin per step
 static constexpr int HUE_STEP = 2;            // degrees per step, so 6 at the usual step of 3
-static constexpr uint16_t ALL_KEYS = 0x0FF, ALL_DIALS = 0xF00, STRIP = 0x1000;
+static constexpr uint32_t REPEAT_AFTER = 500, REPEAT = 200;   // an adjust key that is held down
+static constexpr uint64_t DIAL0 = 1ull << proto::MAX_KEYS, ALL_DIALS = DIAL0 * 0xF, STRIP = DIAL0 << proto::DIALS;
+static constexpr int HUES[] = {0, 30, 60, 120, 180, 240, 280, 320};   // steps of the Color key
 
 // While a dial turns, commands go out as fast as Home Assistant finishes them, so slow lights
 // don't build up a queue. The value in between is skipped, the last one never is.
@@ -58,6 +61,11 @@ App::App(Out o) : out_(std::move(o)), show_({
 void App::set_layout(Layout l) {
   const std::string old = layout_.pages.empty() ? "" : layout_.pages[page_].id;
   layout_ = std::move(l);
+  home_ = {};
+  home_.type = Key::Page;
+  home_.page = layout_.pages[0].id;
+  home_.label = "Back";
+  home_.icon = "arrow-left";
   page_ = 0;
   for (size_t i = 0; i < layout_.pages.size(); i++)
     if (layout_.pages[i].id == old) page_ = i;
@@ -74,7 +82,12 @@ void App::set_layout(Layout l) {
   if (ha_ == Ha::Ready) subscribe();
   redraw();
 }
-void App::deck_attached() {
+void App::deck_attached(const proto::Model& m) {
+  if (&m != model_) {
+    model_ = &m;
+    overlay_.clear();                        // it was laid out for the other deck
+    mix_drop();
+  }
   for (auto& p : press_) p = {};
   for (auto& p : dial_press_) p = {};
   out_.brightness(asleep_ ? layout_.idle_brightness : brightness_);
@@ -84,16 +97,22 @@ void App::redraw() {
   named_ = -1;
   view_++;
   boot_shown_.clear();
-  dirty_ = ALL_KEYS | ALL_DIALS | STRIP;
+  banner_.clear();
+  dirty_ = all_keys() | ALL_DIALS | STRIP;
 }
 void App::set_notice(const std::string& t, const std::string& d) {
   if (t == notice_ && d == notice_detail_) return;
   notice_ = t;
   notice_detail_ = d;
+  notice_at_ = now_;
   dirty_ |= STRIP | ALL_DIALS;
 }
 void App::toast(const std::string& t, const std::string& d, uint32_t ms) {
   out_.log("message on the deck: " + t + (d.empty() ? "" : " (" + d + ")"));
+  if (!model_->dials) {
+    dirty_ |= 1ull << toast_key_ | 1ull << last_key_;
+    toast_key_ = last_key_;
+  }
   toast_ = t;
   toast_detail_ = d;
   toast_until_ = now_ + ms;
@@ -109,35 +128,82 @@ void App::open_page(size_t i) {
 void App::open_overlay(const std::string& light) {
   overlay_ = light;
   mix_drop();
-  overlay_page_ = {};
+  overlay_page_ = Page();
   const Entity* e = find(light);
+  const std::string d = domain(light);
+  const int last = model_->keys() - 1;       // for the way back
   int n = 0;
-  auto add = [&](const char* label, int color, const std::string& data) {
-    if (n > 6) return;
+  auto add = [&](const char* label, int color, const std::string& data, const std::string& action = "light.turn_on", const char* icon = "") {
+    if (n >= last) return;
     Key& k = overlay_page_.keys[n++];
     k.type = Key::Action;
     k.label = label;
     k.color = color;
-    k.action = "light.turn_on";
+    k.icon = icon;
+    k.action = action;
     k.targets = {light};
     k.data = data;
   };
-  if (e->color) {
-    add("Red", 0xC00000, R"({"rgb_color":[255,0,0]})");
-    add("Green", 0x007A00, R"({"rgb_color":[0,255,0]})");
-    add("Blue", 0x0030D0, R"({"rgb_color":[0,0,255]})");
+  auto special = [&](Key::Type t, const char* label, const char* icon, int step = 0) {
+    Key& k = overlay_page_.keys[n++];
+    k.type = t;
+    k.label = label;
+    k.icon = icon;
+    k.entity = light;
+    k.step = step;
+  };
+  auto level = [&](int percent) {
+    static constexpr int gray[] = {0x1A1A1A, 0x808080, 0xF0F0F0};
+    add((std::to_string(percent) + "%").c_str(), gray[percent / 50], "{\"brightness_pct\":" + std::to_string(percent) + "}");
+  };
+  if (model_->dials) {
+    if (e->color) {
+      add("Red", 0xC00000, R"({"rgb_color":[255,0,0]})");
+      add("Green", 0x007A00, R"({"rgb_color":[0,255,0]})");
+      add("Blue", 0x0030D0, R"({"rgb_color":[0,0,255]})");
+    }
+    if (e->white) {
+      add("Warm", 0xFFB46B, R"({"color_temp_kelvin":2700})");
+      add("Cool", 0xFFE4CE, R"({"color_temp_kelvin":5000})");
+    }
+    level(10);
+    level(100);
+  } else {                                   // no dials: keys turn it up and down
+    special(Key::Adjust, d == "light" ? "Dimmer" : d == "climate" ? "Cooler" : d == "media_player" ? "Quieter" : "Less", "minus", -10);
+    special(Key::Level, "", "");
+    special(Key::Adjust, d == "light" ? "Brighter" : d == "climate" ? "Warmer" : d == "media_player" ? "Louder" : "More", "plus", 10);
+    if (d == "light") {
+      if (last - n >= 11) {                  // room for every color
+        if (e->color)
+          for (auto& [name, color, hue] : {std::tuple{"Red", 0xC00000, 0}, {"Orange", 0xC85A00, 30}, {"Green", 0x007A00, 120},
+                                           {"Cyan", 0x007F8C, 180}, {"Blue", 0x0030D0, 240}, {"Purple", 0x7A1FC0, 280}})
+            add(name, color, "{\"hs_color\":[" + std::to_string(hue) + ",100]}");
+        if (e->white) {
+          add("Warm", 0xFFB46B, R"({"color_temp_kelvin":2700})");
+          add("Cool", 0xFFE4CE, R"({"color_temp_kelvin":5000})");
+        }
+      } else {                               // one key that goes through them
+        if (e->color) special(Key::Color, "Color", "palette");
+        if (e->white) special(Key::White, "White", "thermometer");
+      }
+      const int room = last - n;
+      if (room > 1) level(10);
+      if (room > 2) level(50);
+      if (room > 0) level(100);
+    } else if (d == "cover") {
+      add("Open", 0x2A2A2A, "", "cover.open_cover", "arrow-up-bold");
+      add("Close", 0x2A2A2A, "", "cover.close_cover", "arrow-down-bold");
+    } else if (d == "media_player") {
+      add("Previous", 0x2A2A2A, "", "media_player.media_previous_track", "skip-previous");
+      add("Next", 0x2A2A2A, "", "media_player.media_next_track", "skip-next");
+    }
   }
-  if (e->white) {
-    add("Warm", 0xFFB46B, R"({"color_temp_kelvin":2700})");
-    add("Cool", 0xFFE4CE, R"({"color_temp_kelvin":5000})");
-  }
-  add("10%", 0x1A1A1A, R"({"brightness_pct":10})");
-  add("100%", 0xF0F0F0, R"({"brightness_pct":100})");
-  overlay_page_.keys[7].type = Key::Back;
-  overlay_page_.keys[7].label = "Back";
-  overlay_page_.keys[7].icon = "arrow-left";
-  overlay_page_.dials[0] = {light, "Brightness", 3};
-  if (e->color) {
+  Key& back = overlay_page_.keys[last];
+  back.type = Key::Back;
+  back.label = "Back";
+  back.icon = "arrow-left";
+  if (model_->dials) overlay_page_.dials[0] = {light, "Brightness", 3};
+  if (model_->dials && e->color) {
     const char* names[] = {"Red", "Green", "Blue"};
     for (int c = 0; c < 3; c++) overlay_page_.dials[c + 1] = {light, names[c], COLOR_STEP, c};
   }
@@ -256,7 +322,7 @@ void App::ha_text(const char* json, size_t len) {
       }
     if (!got_states_) {
       got_states_ = true;
-      dirty_ |= ALL_KEYS | ALL_DIALS;         // anything not listed does not exist
+      dirty_ |= all_keys() | ALL_DIALS;       // anything not listed does not exist
       subscribe_members();
     }
   }
@@ -312,8 +378,8 @@ void App::apply(const std::string& id, const cJSON* attrs, bool) {
 }
 void App::entity_changed(const std::string& id) {
   note_look(id);
-  for (int i = 0; i < 8; i++) if (page().keys[i].type == Key::Entity && page().keys[i].entity == id) dirty_ |= 1 << i;
-  for (int i = 0; i < 4; i++) if (page().dials[i].entity == id) dirty_ |= 0x100 << i;
+  for (int i = 0; i < model_->keys(); i++) if (key_at(i).entity == id) dirty_ |= 1ull << i;
+  for (int i = 0; i < 4; i++) if (page().dials[i].entity == id) dirty_ |= DIAL0 << i;
 }
 int App::call(const std::string& action, const std::vector<std::string>& targets, const std::string& data) {
   if (ha_ != Ha::Ready) {
@@ -385,16 +451,49 @@ void App::wake() {
   asleep_ = false;
   out_.brightness(brightness_);
 }
+const Key& App::key_at(int i) const {
+  // Without a strip to swipe, and with the page's own way back on a key this deck doesn't have.
+  if (i == model_->keys() - 1 && page_ && overlay_.empty() && !model_->dials && !model_->touch) {
+    const auto& keys = page().keys;
+    if (std::none_of(keys.begin(), keys.begin() + model_->keys(), [](const Key& k) { return k.type == Key::Page; })) return home_;
+  }
+  return page().keys[i];
+}
+bool App::has_page(const std::string& id) {
+  const Entity* e = find(id);
+  const std::string d = domain(id);
+  if (!usable(e) || !overlay_.empty()) return false;
+  if (d == "light") return e->dimmable;
+  return !model_->dials && (d == "climate" || (any(d, {"media_player", "fan", "cover"}) && e->percent >= 0));
+}
 bool App::wants_hold(const Key& k) {
   if (k.hold) return true;
-  if (k.type != Key::Entity || domain(k.entity) != "light" || !overlay_.empty()) return false;
-  const Entity* e = find(k.entity);
-  return usable(e) && e->dimmable;
+  return k.type == Key::Entity && has_page(k.entity) && domain(k.entity) != "climate";
 }
-void App::press(int i, bool held, uint32_t) {
-  const Key k = page().keys[i];              // a copy: the page may change below
+void App::press(int i, bool held, uint32_t now) {
+  const Key k = key_at(i);                   // a copy: the page may change below
   switch (k.type) {
     case Key::Empty: return;
+    case Key::Adjust: adjust(k, now); return;
+    case Key::Level: push(k.entity); return;
+    case Key::Color: {
+      const int was = hue_value(k.entity);
+      const int* next = std::upper_bound(std::begin(HUES), std::end(HUES), was);
+      const Entity* e = find(k.entity);
+      const bool colored = hues_.count(k.entity) || (!temps_.count(k.entity) && usable(e) && e->state == "on" && e->mode != "color_temp");
+      turn_hue(k.entity, !colored || next == std::end(HUES) ? HUES[0] : *next, now);
+      return;
+    }
+    case Key::White: {
+      const Entity* e = find(k.entity);
+      if (!usable(e)) return;
+      const int was = temp_value(k.entity);
+      const bool white = temps_.count(k.entity) || (!hues_.count(k.entity) && e->state == "on" && e->mode == "color_temp");
+      int next = 2700;                         // warm, neutral, cool and around again
+      if (white) for (int t : {6000, 4000}) if (was < t - 200 && std::min(t, e->coldest) > was + 200) next = t;
+      turn_temp(k.entity, std::clamp(next, e->warmest, std::max(e->warmest, e->coldest)), now);
+      return;
+    }
     case Key::Back: open_page(page_); return;
     case Key::Page:
       for (size_t p = 0; p < layout_.pages.size(); p++)
@@ -406,9 +505,9 @@ void App::press(int i, bool held, uint32_t) {
         toast("Hold the key to use it", "", 2000);
         return;
       }
-      if (!overlay_.empty()) { mix_drop(); drop_colors(overlay_); }   // a preset replaces the mixed colour
+      if (!overlay_.empty()) { mix_drop(); drop_colors(overlay_); turns_.erase(overlay_); }   // a preset replaces what was dialled in
       if (k.type == Key::Action) call(k.action, k.targets, k.data);
-      else if (held && !k.hold) open_overlay(k.entity);
+      else if ((held && !k.hold) || (domain(k.entity) == "climate" && has_page(k.entity))) open_overlay(k.entity);
       else toggle(k.entity);
   }
 }
@@ -416,11 +515,17 @@ void App::input(const proto::Event& e, uint32_t now) {
   using E = proto::Event;
   now_ = now;
   last_input_ = now;
-  if (layout_.pages.empty()) return;
+  if (layout_.pages.empty() || (e.type <= E::KeyUp && e.index >= model_->keys())) return;
   if (asleep_) {
     const bool dark = layout_.idle_brightness == 0;
     wake();
     if (dark) return;                        // the first touch only lights the deck
+  }
+  if (e.type == E::KeyDown) last_key_ = e.index;
+  if (!banner_.empty()) {                    // a message covers the keys
+    if (e.type == E::KeyDown) press_[e.index] = {true, true, now, view_};
+    else if (e.type == E::KeyUp) press_[e.index] = {};
+    return;
   }
   if (booting_) {                            // nothing works yet, and the screen says why
     if (e.type == E::KeyUp) press_[e.index] = {};
@@ -449,8 +554,9 @@ void App::input(const proto::Event& e, uint32_t now) {
           break;
         }
       }
-      if (!wants_hold(page().keys[e.index])) {
+      if (!wants_hold(key_at(e.index))) {
         p.done = true;
+        p.again = now + REPEAT_AFTER;
         press(e.index, false, now);
       }
       break;
@@ -465,79 +571,21 @@ void App::input(const proto::Event& e, uint32_t now) {
       const Dial& d = page().dials[e.index];
       if (d.entity.empty()) break;
       if (dial_press_[e.index].down) break;  // a slip while pushing
-      if (named_ == e.index) { named_ = -1; dirty_ |= 0x100 << e.index; }
-      if (d.entity == DECK_BRIGHTNESS) {
-        brightness_ = std::clamp(brightness_ + e.value * d.step, 5, 100);
-        out_.brightness(brightness_);
-        dirty_ |= 0x100 << e.index;
-        break;
-      }
-      if (!usable(find(d.entity)) || ha_ != Ha::Ready) break;
-      if (d.channel >= 0) {
-        mix_turn(d.channel, e.value, now);
-        dirty_ |= 0x100 << e.index;
-        break;
-      }
-      if (d.temp) {
-        const Entity& l = *find(d.entity);
-        if (!l.white || l.coldest <= l.warmest) break;
-        const int was = temp_value(d.entity), to = std::clamp(was + e.value * d.step * TEMP_STEP, l.warmest, l.coldest);
-        // At either end there is nothing to send, unless the lamp shows a colour or is off.
-        if (to == was && l.state == "on" && (l.mode == "color_temp" || temps_.count(d.entity))) break;
-        hues_.erase(d.entity);
-        auto h = temps_.find(d.entity);
-        temps_[d.entity] = {to, now, h == temps_.end() ? now - SEND_EVERY : h->second.sent, true, h == temps_.end() ? 0 : h->second.call};
-        entity_changed(d.entity);
-        break;
-      }
-      if (d.hue) {
-        if (!find(d.entity)->color) break;
-        const int hue = ((hue_value(d.entity) + e.value * d.step * HUE_STEP) % 360 + 360) % 360;   // round and round
-        temps_.erase(d.entity);
-        auto h = hues_.find(d.entity);
-        hues_[d.entity] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
-        entity_changed(d.entity);
-        break;
-      }
-      int v = dial_value(d.entity);
-      if (v < 0) break;
-      if (domain(d.entity) == "climate") {
-        const Entity& t = *find(d.entity);
-        const float step = climate_step(t);
-        float to = (std::round(v / 10.f / step) + e.value) * step;
-        if (!std::isnan(t.min)) to = std::max(to, t.min);
-        if (!std::isnan(t.max)) to = std::min(to, t.max);
-        const int tenths = std::lround(to * 10);
-        if (tenths == v) break;
-        turns_[d.entity] = {tenths, now, 0, true, 0};
-        entity_changed(d.entity);
-        break;
-      }
-      int next = std::clamp(v + e.value * d.step, 0, 100);
-      if (next == 0 && v > 1) next = 1;
-      if (domain(d.entity) == "light") {
-        // Turning never switches a light off, only a push does. Turning down leaves an off light off.
-        next = std::max(next, 1);
-        if (next == v || (v == 0 && e.value < 0)) break;
-      }
-      auto it = turns_.find(d.entity);
-      uint32_t sent = it == turns_.end() ? now - SEND_EVERY : it->second.sent;
-      const int waiting = it == turns_.end() ? 0 : it->second.call;
-      turns_[d.entity] = {next, now, sent, true, waiting};
-      entity_changed(d.entity);
+      if (named_ == e.index) { named_ = -1; dirty_ |= DIAL0 << e.index; }
+      turn(d, e.value, now);
       break;
     }
     case E::DialDown: {
       // Lights with colours act on release, because holding the dial changes what it does.
       if (can_cycle(page().dials[e.index])) dial_press_[e.index] = {true, false, now, view_};
-      else push(e.index);
+      else push(page().dials[e.index].entity);
       break;
     }
     case E::DialUp: {
       Press& p = dial_press_[e.index];
       if (p.down && !p.done && p.view == view_) {
         if (now - p.at >= HOLD_MS) cycle(e.index);
-        else push(e.index);
+        else push(page().dials[e.index].entity);
       }
       p = {};
       break;
@@ -562,6 +610,81 @@ void App::input(const proto::Event& e, uint32_t now) {
   }
 }
 
+void App::adjust(const Key& k, uint32_t now) {
+  Dial d;
+  d.entity = k.entity;
+  d.step = std::abs(k.step);
+  level_at_ = now | 1;
+  turn(d, k.step < 0 ? -1 : 1, now, true);
+}
+void App::turn_temp(const std::string& id, int kelvin, uint32_t now) {
+  hues_.erase(id);
+  auto h = temps_.find(id);
+  temps_[id] = {kelvin, now, h == temps_.end() ? now - SEND_EVERY : h->second.sent, true, h == temps_.end() ? 0 : h->second.call};
+  entity_changed(id);
+}
+void App::turn_hue(const std::string& id, int hue, uint32_t now) {
+  temps_.erase(id);
+  auto h = hues_.find(id);
+  hues_[id] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
+  entity_changed(id);
+}
+void App::turn(const Dial& d, int clicks, uint32_t now, bool snap) {
+  if (d.entity == DECK_BRIGHTNESS) {
+    brightness_ = std::clamp(brightness_ + clicks * d.step, 5, 100);
+    out_.brightness(brightness_);
+    entity_changed(d.entity);
+    return;
+  }
+  if (!usable(find(d.entity)) || ha_ != Ha::Ready) return;
+  if (d.channel >= 0) {
+    mix_turn(d.channel, clicks, now);
+    for (int i = 0; i < 4; i++) if (page().dials[i].channel == d.channel) dirty_ |= DIAL0 << i;
+    return;
+  }
+  if (d.temp) {
+    const Entity& l = *find(d.entity);
+    if (!l.white || l.coldest <= l.warmest) return;
+    const int was = temp_value(d.entity), to = std::clamp(was + clicks * d.step * TEMP_STEP, l.warmest, l.coldest);
+    // At either end there is nothing to send, unless the lamp shows a colour or is off.
+    if (to == was && l.state == "on" && (l.mode == "color_temp" || temps_.count(d.entity))) return;
+    turn_temp(d.entity, to, now);
+    return;
+  }
+  if (d.hue) {
+    if (find(d.entity)->color) turn_hue(d.entity, ((hue_value(d.entity) + clicks * d.step * HUE_STEP) % 360 + 360) % 360, now);   // round and round
+    return;
+  }
+  const int v = dial_value(d.entity);
+  if (v < 0) return;
+  if (domain(d.entity) == "climate") {
+    const Entity& t = *find(d.entity);
+    const float step = climate_step(t);
+    float to = (std::round(v / 10.f / step) + clicks) * step;
+    if (!std::isnan(t.min)) to = std::max(to, t.min);
+    if (!std::isnan(t.max)) to = std::min(to, t.max);
+    const int tenths = std::lround(to * 10);
+    if (tenths == v) return;
+    turns_[d.entity] = {tenths, now, 0, true, 0};
+    entity_changed(d.entity);
+    return;
+  }
+  // Keys go to round numbers: 1, 10, 20 rather than 1, 11, 21.
+  const int to = !snap ? v + clicks * d.step : clicks > 0 ? (v / d.step + 1) * d.step : (v + d.step - 1) / d.step * d.step - d.step;
+  int next = std::clamp(to, 0, 100);
+  if (next == 0 && v > 1) next = 1;
+  if (domain(d.entity) == "light") {
+    // Turning never switches a light off, only a push does. Turning down leaves an off light off.
+    next = std::max(next, 1);
+    if (next == v || (v == 0 && clicks < 0)) return;
+  }
+  auto it = turns_.find(d.entity);
+  const uint32_t sent = it == turns_.end() ? now - SEND_EVERY : it->second.sent;
+  const int waiting = it == turns_.end() ? 0 : it->second.call;
+  turns_[d.entity] = {next, now, sent, true, waiting};
+  entity_changed(d.entity);
+}
+
 bool App::can_cycle(const Dial& d) {
   if (!overlay_.empty() || domain(d.entity) != "light") return false;
   const Entity* e = find(d.entity);
@@ -577,10 +700,9 @@ void App::cycle(int i) {
   d.hue = next == 2;
   named_ = i;
   named_at_ = now_;
-  dirty_ |= 0x100 << i;
+  dirty_ |= DIAL0 << i;
 }
-void App::push(int i) {
-  const std::string id = page().dials[i].entity;
+void App::push(const std::string& id) {
   if (id.empty() || id == DECK_BRIGHTNESS) return;
   if (domain(id) == "climate") return;       // a bumped knob must not switch the heat off
   turns_.erase(id);
@@ -695,7 +817,7 @@ int App::dial_send(const std::string& id, int v) {
 
 // ---------------------------------------------------------------- looks
 
-KeyLook App::look(const Key& k) {
+KeyLook App::look(const Key& k, int i) {
   KeyLook r;
   r.label = k.label;
   r.icon = k.icon;
@@ -705,6 +827,45 @@ KeyLook App::look(const Key& k) {
     case Key::Back:
       r.bg = 0x123A6B; r.fg = 0xFFFFFF; r.icon_fg = 0x9CC9FF;
       break;
+    case Key::Adjust: {
+      r.bg = 0x1C1C1C; r.fg = 0xFFFFFF; r.icon_fg = 0xFFC45C;
+      if (r.icon.empty()) r.icon = k.step < 0 ? "minus" : "plus";
+      Dial d;
+      d.entity = k.entity;
+      const DialLook l = look(d);
+      if (r.label.empty()) r.label = l.label;
+      if (k.entity != DECK_BRIGHTNESS && got_states_ && !usable(find(k.entity))) {
+        r.fg = 0xE0705F; r.icon_fg = 0x7A3A32;
+        if (l.value == "not found") r.icon = "help-circle-outline";
+      } else if (level_at_ && i == last_key_ && overlay_.empty()) {      // where it is now, for a moment
+        const int v = dial_value(k.entity);
+        r.value = domain(k.entity) == "climate" && v >= 0 ? degrees(*find(k.entity), v / 10.f) : l.value;
+      }
+      return r;
+    }
+    case Key::Color:
+    case Key::White: {
+      r.bg = 0x2A2A2A; r.fg = 0xFFFFFF;
+      r.icon_fg = k.type == Key::Color ? hue_rgb(hue_value(k.entity)) : white_rgb(std::clamp((temp_value(k.entity) - 2700) / 33, 0, 100));
+      return r;
+    }
+    case Key::Level: {
+      Dial d;
+      d.entity = k.entity;
+      const DialLook l = look(d);
+      r.label = l.label;
+      r.value = l.value;
+      r.fg = 0xFFFFFF;
+      r.icon_fg = l.fg;
+      const Entity* e = find(k.entity);
+      if (domain(k.entity) == "climate" && usable(e)) {
+        const ClimateLook c = climate_look(d);
+        r.value = c.set.empty() ? c.status : c.set;
+        r.icon_fg = c.color;
+        if (!c.now.empty()) r.label = "Now " + c.now;
+      }
+      return r;
+    }
     case Key::Action: r.bg = 0x2A2A2A; r.fg = 0xFFFFFF; r.icon_fg = 0xE0E0E0; break;
     case Key::Entity: {
       const Entity* e = find(k.entity);
@@ -720,6 +881,13 @@ KeyLook App::look(const Key& k) {
       }
       if (!usable(e)) return r;
       if (d == "sensor") { r.value = e->state + (e->unit.empty() ? "" : " " + e->unit); r.icon_fg = r.fg = 0xFFFFFF; }
+      else if (d == "climate" && !model_->dials) {     // it has no other place to show the temperature
+        Dial t;
+        t.entity = k.entity;
+        const ClimateLook c = climate_look(t);
+        r.value = c.now.empty() ? c.set : c.now;
+        r.fg = 0xFFFFFF; r.icon_fg = c.color;
+      }
       else if (is_on(d, *e)) { r.bg = 0xA86400; r.fg = 0xFFFFFF; r.icon_fg = 0xFFE9A8; }
     }
   }
@@ -840,8 +1008,13 @@ ClimateLook App::climate_look(const Dial& d) {
 bool App::tick(uint32_t now) {
   now_ = now;
   if (layout_.pages.empty()) return false;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < model_->keys(); i++) {
     Press& p = press_[i];
+    if (p.down && p.done && p.again && p.view == view_ && banner_.empty() && !show_.running() && key_at(i).type == Key::Adjust && !key_at(i).hold && (int32_t)(now - p.again) >= 0) {
+      p.again = now + REPEAT;
+      last_input_ = now;
+      press(i, false, now);
+    }
     if (p.down && !p.done && !p.on_release && now - p.at >= HOLD_MS) {
       p.done = true;
       if (p.view == view_) press(i, true, now);
@@ -854,7 +1027,7 @@ bool App::tick(uint32_t now) {
       if (p.view == view_ && can_cycle(page().dials[i])) cycle(i);
     }
   }
-  if (named_ >= 0 && now - named_at_ >= NAME_MS) { dirty_ |= 0x100 << named_; named_ = -1; }
+  if (named_ >= 0 && now - named_at_ >= NAME_MS) { dirty_ |= DIAL0 << named_; named_ = -1; }
   for (auto it = turns_.begin(); it != turns_.end();) {
     Turn& t = it->second;
     // Lights and volume follow the dial. Slow things like covers wait for it to stop.
@@ -905,6 +1078,7 @@ bool App::tick(uint32_t now) {
   if (!toast_.empty() && (int32_t)(now - toast_until_) >= 0) {
     toast_.clear();
     dirty_ |= ALL_DIALS | STRIP;
+    if (!model_->dials) dirty_ |= 1ull << toast_key_;
   }
   const bool offline = ha_ != Ha::Ready && (ha_ == Ha::BadToken || (offline_since_ && now - offline_since_ > OFFLINE_GRACE));
   if (offline != offline_shown_) {
@@ -914,6 +1088,11 @@ bool App::tick(uint32_t now) {
   if (layout_.idle_minutes && !asleep_ && now - last_input_ >= layout_.idle_minutes * 60000u) {
     asleep_ = true;
     out_.brightness(layout_.idle_brightness);
+  }
+
+  if (level_at_ && now - level_at_ >= KEEP) {
+    level_at_ = 0;
+    for (int i = 0; i < model_->keys(); i++) if (key_at(i).type == Key::Adjust) dirty_ |= 1ull << i;
   }
 
   if (booting_) {
@@ -926,7 +1105,7 @@ bool App::tick(uint32_t now) {
   if (now - frame_at_ >= FRAME && !layout_.wifi_save && !(asleep_ && !layout_.idle_brightness)) {
     frame_at_ = now;
     frame_++;
-    for (int i = 0; i < 4; i++) if (running(page().dials[i])) dirty_ |= 0x100 << i;
+    for (int i = 0; i < 4; i++) if (running(page().dials[i])) dirty_ |= DIAL0 << i;
   }
 
   std::string title, detail;
@@ -934,6 +1113,7 @@ bool App::tick(uint32_t now) {
   else if (!notice_.empty()) { title = notice_; detail = notice_detail_; }
   else if (offline_shown_ && ha_ == Ha::BadToken) { title = "Home Assistant rejected the token"; detail = "Enter a new one in the deck's web page"; }
   else if (offline_shown_) { title = "Can't reach Home Assistant"; detail = "Still trying"; }
+  if (!model_->dials) return tick_keys(now, title, detail);
   if (!title.empty()) {
     if (dirty_ & STRIP) {
       dirty_ &= ~(STRIP | ALL_DIALS);
@@ -944,23 +1124,58 @@ bool App::tick(uint32_t now) {
   } else dirty_ &= ~STRIP;
 
   // Dials first, so a turning dial never waits for a page of keys.
-  for (int i = 8; i < 12; i++)
-    if (dirty_ >> i & 1) {
-      dirty_ &= ~(1 << i);
-      const Dial& d = page().dials[i - 8];
+  for (int i = 0; i < 4; i++)
+    if (dirty_ & DIAL0 << i) {
+      dirty_ &= ~(DIAL0 << i);
+      const Dial& d = page().dials[i];
       const bool climate = domain(d.entity) == "climate" && usable(find(d.entity));
-      out_.strip((i - 8) * 200, 200, climate ? render_climate(climate_look(d)) : render_dial(named(i - 8)));
+      out_.strip(i * 200, 200, climate ? render_climate(climate_look(d)) : render_dial(named(i)));
       return dirty_;
     }
-  for (int i = 0; i < 8; i++)
+  for (int i = 0; i < model_->keys(); i++)
     if (dirty_ >> i & 1) {
-      dirty_ &= ~(1 << i);
-      out_.key(i, render_key(look(page().keys[i])));
+      dirty_ &= ~(1ull << i);
+      out_.key(i, render_key(look(key_at(i), i), *model_));
       return dirty_;
     }
   return false;
 }
 
+// Decks with keys only. Short messages take the place of the key that caused them. While nothing works anyway,
+// a message covers all keys.
+bool App::tick_keys(uint32_t now, const std::string& title, const std::string& detail) {
+  const bool toast = !toast_.empty();
+  // A short Wi-Fi hiccup is not worth it.
+  const bool cover = !toast && !title.empty() && (title != notice_ || link_.online || now - notice_at_ >= OFFLINE_GRACE);
+  const std::string shown = cover ? title + "\n" + detail : "";
+  if (shown != banner_) {
+    banner_ = shown;
+    if (cover) message_ = fit_message(title, detail, model_->keys());
+    dirty_ |= all_keys() | STRIP;
+  }
+  dirty_ &= all_keys() | (model_->bar_w ? STRIP : 0);
+  if (dirty_ & STRIP) {
+    dirty_ &= ~STRIP;
+    const Entity* e = overlay_.empty() ? nullptr : find(overlay_);
+    out_.strip(0, model_->bar_w, render_bar(toast || cover ? title : e && !e->name.empty() ? e->name : layout_.pages[page_].name, *model_));
+    return dirty_;
+  }
+  for (int i = 0; i < model_->keys(); i++)
+    if (dirty_ >> i & 1) {
+      dirty_ &= ~(1ull << i);
+      if (cover) out_.key(i, render_message(message_, i, *model_));
+      else if (toast && i == toast_key_) out_.key(i, render_message(fit_message(title, "", 1), 0, *model_, 0x6B1512));
+      else out_.key(i, render_key(look(key_at(i), i), *model_));
+      return dirty_;
+    }
+  return false;
+}
+
+static BootStep boot_step(int i, int step, bool failed, const std::string& version) {
+  const std::string names[] = {version.empty() ? "Deck" : "Deck " + version, "Wi-Fi", "Home Assistant", "Lights"};
+  static constexpr const char* icons[] = {"view-grid", "wifi", "home-assistant", "lightbulb-group"};
+  return {i < step ? BootStep::Done : i > step ? BootStep::Waiting : failed ? BootStep::Failed : BootStep::Active, names[i], icons[i]};
+}
 bool App::boot(uint32_t now) {
   static constexpr uint32_t WIFI_SLOW = 9000, HA_SLOW = 8000, TICK = 320;   // USB carries 64 KB a second
   const int step = !link_.online ? 1 : ha_ != Ha::Ready ? 2 : 3;      // 0, the deck itself, is always done
@@ -992,6 +1207,7 @@ bool App::boot(uint32_t now) {
     if (waited > HA_SLOW) { failed = true; detail = "Home Assistant is slow to answer. Still waiting."; }
   }
   const float progress = (step + (failed ? 0 : 0.5f)) / 4;
+  if (!model_->dials) return boot_keys(now, step, failed, progress, title, detail);
 
   if (now - boot_at_ >= TICK) {
     boot_at_ = now;
@@ -1002,9 +1218,9 @@ bool App::boot(uint32_t now) {
   if (shown != boot_shown_) {
     boot_shown_ = shown;
     if (failed) out_.log("startup: " + title);
-    dirty_ = ALL_KEYS | STRIP;
+    dirty_ = all_keys() | STRIP;
   }
-  dirty_ &= ALL_KEYS | STRIP;
+  dirty_ &= all_keys() | STRIP;
   if (dirty_ & STRIP) {
     dirty_ &= ~STRIP;
     out_.strip(0, 800, render_boot_strip(title, detail, progress, failed));
@@ -1012,14 +1228,49 @@ bool App::boot(uint32_t now) {
   }
   for (int i = 0; i < 8; i++)
     if (dirty_ >> i & 1) {
-      dirty_ &= ~(1 << i);
-      if (i >= 4) out_.key(i, render_boot_wave(i - 4, progress, failed, boot_frame_));
-      else {
-        static constexpr const char* names[] = {"Deck", "Wi-Fi", "Home Assistant", "Lights"};
-        static constexpr const char* icons[] = {"view-grid", "wifi", "home-assistant", "lightbulb-group"};
-        const auto state = i < step ? BootStep::Done : i > step ? BootStep::Waiting : failed ? BootStep::Failed : BootStep::Active;
-        out_.key(i, render_boot_step({state, names[i], icons[i]}, boot_frame_));
-      }
+      dirty_ &= ~(1ull << i);
+      out_.key(i, i >= 4 ? render_boot_wave(i - 4, 4, progress, failed, boot_frame_, *model_)
+                         : render_boot_step(boot_step(i, step, failed, version_), boot_frame_, *model_));
+      return dirty_;
+    }
+  return false;
+}
+// The same without a strip: anything the person has to read goes on the keys.
+bool App::boot_keys(uint32_t now, int step, bool failed, float progress, const std::string& title, const std::string& detail) {
+  const int n = model_->keys(), cols = model_->cols;
+  const bool read = failed || link_.hotspot || (step == 2 && !link_.ha_saved);
+  const int below = std::max(4, cols);                               // first key after the row with the steps
+  const bool steps = !read || n - below >= 10;                       // small decks need all their keys for the text
+  const int from = steps ? below : 0, wave = std::max(4, n - cols);  // the wave runs through the last row
+  const uint32_t pace = model_->bmp() ? 1600 : 320;                  // those pictures take a quarter of a second each
+
+  const std::string shown = title + "\n" + detail + "\n" + std::to_string(step) + (failed ? "!" : "");
+  if (shown != boot_shown_) {
+    boot_shown_ = shown;
+    if (failed) out_.log("startup: " + title);
+    if (read) message_ = fit_message(title, detail, n - from);
+    dirty_ = all_keys() | STRIP;
+  }
+  if (now - boot_at_ >= pace) {
+    boot_at_ = now;
+    boot_frame_++;
+    if (!(asleep_ && !layout_.idle_brightness) && !failed) {
+      if (steps) dirty_ |= 1ull << step;
+      if (!read && !model_->bmp()) dirty_ |= all_keys() >> wave << wave;
+    }
+  }
+  dirty_ &= all_keys() | (model_->bar_w ? STRIP : 0);
+  if (dirty_ & STRIP) {
+    dirty_ &= ~STRIP;
+    out_.strip(0, model_->bar_w, render_bar(title, *model_));
+    return dirty_;
+  }
+  for (int i = 0; i < n; i++)
+    if (dirty_ >> i & 1) {
+      dirty_ &= ~(1ull << i);
+      if (steps && i < 4) out_.key(i, render_boot_step(boot_step(i, step, failed, version_), boot_frame_, *model_));
+      else if (!read && i >= wave) out_.key(i, render_boot_wave(i - wave, n - wave, progress, failed, boot_frame_, *model_));
+      else out_.key(i, render_message(read && i >= from ? message_ : Message(), i - from, *model_));
       return dirty_;
     }
   return false;
@@ -1029,6 +1280,12 @@ std::string App::status_json() const {
   cJSON* r = cJSON_CreateObject();
   cJSON_AddStringToObject(r, "ha", ha_ == Ha::Ready ? "ready" : ha_ == Ha::BadToken ? "bad_token" : ha_ == Ha::Login ? "login" : "offline");
   if (!layout_.pages.empty()) cJSON_AddStringToObject(r, "page", layout_.pages[page_].id.c_str());
+  cJSON* m = cJSON_AddObjectToObject(r, "model");
+  cJSON_AddStringToObject(m, "name", model_->name);
+  cJSON_AddNumberToObject(m, "cols", model_->cols);
+  cJSON_AddNumberToObject(m, "rows", model_->rows);
+  cJSON_AddNumberToObject(m, "dials", model_->dials);
+  cJSON_AddNumberToObject(m, "touch", model_->touch);
   cJSON* s = cJSON_AddObjectToObject(r, "states");
   if (got_states_)
     for (auto& [id, e] : ents_) {

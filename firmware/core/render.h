@@ -2,8 +2,9 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "proto.h"
 
-using Jpeg = std::vector<uint8_t>;
+using Jpeg = std::vector<uint8_t>;   // for the older decks it holds a BMP
 
 struct KeyLook {
   std::string label, icon, value;  // value replaces the icon (sensors)
@@ -38,10 +39,21 @@ struct BootStep {
 
 // Fonts must stay in memory. icons is the sorted "name HEX\n" table.
 bool render_init(const uint8_t* text_ttf, const uint8_t* icon_ttf, const char* icons, size_t icons_len);
-Jpeg render_key(const KeyLook&);
+Jpeg render_key(const KeyLook&, const proto::Model&);
 Jpeg render_dial(const DialLook&);                  // 200x100
 Jpeg render_climate(const ClimateLook&);            // 200x100
-Jpeg render_boot_step(const BootStep&, unsigned frame);
-Jpeg render_boot_wave(int key, float progress, bool failed, unsigned frame);   // key 0-3, progress 0-1
+Jpeg render_boot_step(const BootStep&, unsigned frame, const proto::Model&);
+// One wave runs through `count` keys. progress is 0 to 1.
+Jpeg render_boot_wave(int key, int count, float progress, bool failed, unsigned frame, const proto::Model&);
 Jpeg render_boot_strip(const std::string& title, const std::string& detail, float progress, bool failed);   // 800x100
 Jpeg render_notice(const std::string& title, const std::string& detail);  // 800x100
+Jpeg render_bar(const std::string& text, const proto::Model&);   // the Neo's small screen
+
+// Decks without a touch strip show messages on their keys, a few words on each.
+struct Message {
+  struct Cell { std::vector<std::string> lines; bool title; };
+  std::vector<Cell> cells;
+  float px = 0;
+};
+Message fit_message(const std::string& title, const std::string& detail, int keys);
+Jpeg render_message(const Message&, int cell, const proto::Model&, uint32_t bg = 0);   // empty key if there is no such cell

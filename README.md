@@ -1,7 +1,18 @@
-# Stream Deck + for Home Assistant, on an ESP32-S3
+# Stream Deck for Home Assistant, on an ESP32-S3
 
-Plug an Elgato Stream Deck + into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
+Plug an Elgato Stream Deck into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
+
+## New in 1.8.1: more Stream Decks, and testers wanted
+
+The firmware now has support for the **MK.2, V2, XL, Neo, Mini and the first Stream Deck**, not only the Stream Deck +.
+It should work, but so far it has **only run in a simulator** for these models, because I only have a Stream Deck +.
+
+**Do you have one of them? Please try it and [tell me how it went](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A)**, whether it works or not.
+See [which decks work](#which-decks-work) and [how a deck without dials is used](#decks-with-keys-only).
+
+Also new: keys that turn something up or down, the version number on the start-up screen, and a deck that loses its USB connection
+should now come back by itself.
 
 ![The deck with a demo home](docs/images/deck-home.png)
 
@@ -21,18 +32,33 @@ There is no computer in between: the board is the USB host, joins your Wi-Fi and
 
 This is a hobby project. It is not made or endorsed by Elgato, Corsair, Espressif or Home Assistant.
 
+## Which decks work
+
+| Deck | Status |
+|---|---|
+| Stream Deck + | Works, tested on a real one |
+| MK.2 (also with scissor keys), V2, 15-key module | **Not tried on a real one yet** |
+| XL, XL V2, 32-key module | **Not tried on a real one yet** |
+| Neo | **Not tried on a real one yet** |
+| Mini (all versions), 6-key module | **Not tried on a real one yet.** Pictures take about a third of a second per key. |
+| The first Stream Deck (USB ID 0fd9:0060) | **Not tried on a real one yet.** Pictures take about a quarter of a second per key. |
+| Stream Deck + XL, Studio, Pedal | Not supported. The firmware refuses them. |
+
+The untested ones were only checked in a simulator, against two open source Stream Deck libraries. If you have one, please
+[report how it went](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A). Include the lines that start with `deck` from **Settings**, **Log**, without your network name and addresses.
+
 ## What it has been tested with
 
 | Part | Tested | Not tested |
 |---|---|---|
 | Board | Two ESP32-S3-DevKitC-1-N16R8 style boards with USB-OTG pads | Everything else |
-| Deck | One Stream Deck + (USB ID 0fd9:0084) | Other Stream Decks. The firmware refuses them. |
+| Deck | One Stream Deck + (USB ID 0fd9:0084) | [Every other model](#which-decks-work) |
 | Home Assistant | 2026.12.3 | Older versions |
 | Browser installer | One full install on a real board, following this guide | Other browsers and computers |
 
 ## What you need
 
-- A **Stream Deck +**.
+- A **Stream Deck**, see [which decks work](#which-decks-work).
 - An **ESP32-S3 board with 16 MB of flash and 8 MB of octal PSRAM**, usually sold as **N16R8**, with two USB-C ports
   labeled **COM** (or UART) and **USB**, and a pair of solder pads on the back labeled **USB-OTG**.
   Look at the photos before you buy: boards sold under the same name differ, and Espressif's own DevKitC-1 can't power a deck
@@ -91,6 +117,9 @@ Leave the deck unplugged until step 6.
 On a new deck six keys are empty. **All lights off** turns off every light in Home Assistant, so it only works when you hold it.
 Dial 4 sets the deck's own brightness.
 
+**A deck without dials** starts with a **More** key, with the deck's brightness behind it. Connect the deck before you edit the layout, because
+the editor shows the keys of the deck that was connected last.
+
 ### Finding the IP address
 
 - With the board on your computer's COM port, open the installer page, press **Install**, pick the port and choose **Logs & Console**.
@@ -123,12 +152,25 @@ Each deck keeps its own layout, Wi-Fi details and token.
 - **Thermostat on a dial:** turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't
   switch the heat off.
 - **Color page:** dial 1 is brightness. Dials 2 to 4 mix red, green and blue.
-- **Start-up:** the upper keys show four steps: deck, Wi-Fi, Home Assistant and lights. If one turns red, the strip says why.
+- **Plus and minus keys:** in the editor, choose **Turn something up or down** to put brightness, volume, fan speed, a cover or a thermostat on keys.
+  Hold the key to keep going.
+- **Start-up:** the upper keys show four steps: deck, Wi-Fi, Home Assistant and lights. The first one also shows the firmware version. If one turns red, the strip says why.
+
+### Decks with keys only
+
+![Pages of a 15-key deck and a Mini, drawn by the simulator](docs/images/deck-buttons.png)
+
+- **Hold a light's key** for its own page: dimmer, brighter, colors and whites. On decks with 6 or 8 keys, press **Color** or **White** again for the next one.
+- **Thermostat:** its key shows the temperature. Press it for a page with cooler and warmer. A press never switches the heat off.
+- **Media players, fans and covers** that can be set to a level get such a page too. Hold their key. Keys set to **Only works when held** don't have one.
+- **Pages:** use keys that open a page. The Neo's two touch keys also go to the previous and next page, and its small screen shows the page's name.
+- **Messages** appear on the keys. If Home Assistant can't be reached, they cover the whole deck until it is back.
 
 ### Changing the layout
 
 Open `http://deck.local`, click a key or dial, pick a device, and press **Save to deck**. Drag a key onto another to swap them.
 If a device is renamed or removed in Home Assistant, its key shows a red question mark and the page lists it.
+A layout made for a larger deck keeps the keys that don't fit, but doesn't show them.
 Under **Settings** you can download the layout as a file and load it again. [examples/demo-layout.json](examples/demo-layout.json) is
 the one in the pictures. It uses the devices of Home Assistant's `demo` integration.
 
@@ -149,20 +191,23 @@ They are off until you set them up. Download your layout file, replace `"shows":
 }
 ```
 
-`hold`, `colors` and `storm` are key numbers 1 to 8 on the first page. Hold the first and press one of the others for random colors
+`hold`, `colors` and `storm` are key numbers on the first page, counted from 1 at the top left. Hold the first and press one of the others for random colors
 (20 seconds) or a haunted house storm (about 50 seconds). `lights` are the color lamps that take part, and `groups` stand for their members.
 Any key or dial stops the show, and the lamps go back to how they were.
 
 ## Updating
 
-Download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
-You can also use the installer page again. Leave **Erase device** unticked to keep your settings.
+The installer page always has the newest version. To update over Wi-Fi instead, download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
+On the installer page, leave **Erase device** unticked to keep your settings.
 
 ## If something is wrong
 
 - **`deck.local` doesn't open, or opens another deck:** use [the board's IP address](#finding-the-ip-address).
 - **Start over with Wi-Fi:** hold the board's **BOOT** button for 5 seconds.
 - **The deck stays dark:** check the bridge and the cable, then look at **Settings**, **Log**.
+- **The board restarts after you unplug the deck:** that's intended. When a deck has been gone for about a minute, the board restarts up to
+  three times to get it back. You can plug the deck in again at any time.
+- **The deck froze or restarted:** read **Settings**, **Log** before you unplug the board. The log survives a restart, but not a power cut.
 - **Reporting a problem:** include the log, but remove your network name and addresses first.
 
 ## Privacy and security
