@@ -305,7 +305,7 @@ static esp_err_t get_frame(httpd_req_t* r) {
   if (!guard(r)) return ESP_OK;
   Jpeg j = deck_usb_frame(atoi(r->uri + strlen("/api/frame/")));
   if (j.empty()) return fail(r, "404 Not Found", "Nothing drawn yet.");
-  httpd_resp_set_type(r, "image/jpeg");
+  httpd_resp_set_type(r, j[0] == 'B' ? "image/bmp" : "image/jpeg");
   httpd_resp_set_hdr(r, "Cache-Control", "no-store");
   return httpd_resp_send(r, (const char*)j.data(), j.size());
 }
@@ -316,7 +316,7 @@ static esp_err_t post_input(httpd_req_t* r) {
   cJSON* o = cJSON_Parse(b.c_str());
   auto num = [&](const char* k) { const cJSON* v = cJSON_GetObjectItemCaseSensitive(o, k); return cJSON_IsNumber(v) ? v->valueint : 0; };
   const int t = num("type"), i = num("index");
-  const bool ok = o && t >= 0 && t <= proto::Event::Swipe && i >= 0 && i < (t <= 1 ? 8 : 4);
+  const bool ok = o && t >= 0 && t <= proto::Event::Swipe && i >= 0 && i < (t <= 1 ? proto::MAX_KEYS : proto::DIALS);
   if (ok) {
     proto::Event e{(proto::Event::Type)t};
     e.index = i; e.value = num("value"); e.x = num("x"); e.x2 = num("x2");

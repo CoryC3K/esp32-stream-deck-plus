@@ -51,7 +51,8 @@ class App {
 
   void set_token(const std::string& t) { token_ = t; }
   void set_layout(Layout l);
-  void deck_attached();                       // redraw everything
+  void deck_attached(const proto::Model& m);  // redraw everything
+  const proto::Model& model() const { return *model_; }
   void set_notice(const std::string& title, const std::string& detail);  // "" = none
   void set_link(Link l) { link_ = std::move(l); }                         // for the boot screen
   void ha_disconnected();
@@ -67,9 +68,10 @@ class App {
  private:
   // call: id of the command Home Assistant is still working on, 0 = none
   struct Turn { int value; uint32_t last, sent; bool dirty; int call; };
-  struct Press { bool down = false, done = false; uint32_t at = 0; int view = 0; bool on_release = false; };
+  struct Press { bool down = false, done = false; uint32_t at = 0; int view = 0; bool on_release = false; uint32_t again = 0; };
 
   const Page& page() const { return overlay_.empty() ? layout_.pages[page_] : overlay_page_; }
+  const Key& key_at(int i) const;             // as shown on this deck
   Entity* find(const std::string& id);
   void subscribe();
   int subscribe_to(const std::vector<std::string>& list);
@@ -83,6 +85,11 @@ class App {
   void open_page(size_t index);
   void open_overlay(const std::string& light);
   void press(int i, bool held, uint32_t now);
+  bool has_page(const std::string& id);       // things with a page of their own, opened by holding their key
+  void turn(const Dial& d, int clicks, uint32_t now, bool snap = false);   // by a dial or an adjust key
+  void turn_hue(const std::string& id, int hue, uint32_t now);
+  void turn_temp(const std::string& id, int kelvin, uint32_t now);
+  void adjust(const Key& k, uint32_t now);
   bool wants_hold(const Key& k);
   void toggle(const std::string& id);
   int call(const std::string& action, const std::vector<std::string>& targets, const std::string& data = "");
@@ -96,21 +103,25 @@ class App {
   bool hue_caught_up(const std::string& id, const Turn& t, uint32_t now);
   bool can_cycle(const Dial& d);              // a light that can do more than dim
   void cycle(int i);                          // brightness, whites, rainbow
-  void push(int i);                           // a short push on a dial
+  void push(const std::string& id);           // a short push on a dial
   void mix_turn(int channel, int clicks, uint32_t now);
   void mix_send();
   void mix_drop() { mixed_ = mix_dirty_ = false; }
   int dial_send(const std::string& id, int value);
   void toast(const std::string& title, const std::string& detail, uint32_t ms);
-  KeyLook look(const Key& k);
+  KeyLook look(const Key& k, int i);
   DialLook look(const Dial& d);
   DialLook named(int i);                      // the same, or the name of a mode that was just chosen
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now
   void wake();
   bool boot(uint32_t now);                    // draws the boot screen, true if there is more to draw
+  bool boot_keys(uint32_t now, int step, bool failed, float progress, const std::string& title, const std::string& detail);   // without a strip
+  bool tick_keys(uint32_t now, const std::string& title, const std::string& detail);
+  uint64_t all_keys() const { return (1ull << model_->keys()) - 1; }
 
   Out out_;
+  const proto::Model* model_ = &proto::plus();
   std::string token_;
   Layout layout_{};
   size_t page_ = 0;
@@ -134,8 +145,13 @@ class App {
   int boot_step_ = 0;
   unsigned boot_frame_ = 0;
   std::string boot_shown_;
-  uint16_t dirty_ = 0;                        // bits 0-7 keys, 8-11 dials, 12 full strip
-  Press press_[8];
+  uint64_t dirty_ = 0;                        // bits 0-31 keys, 32-35 dials, 36 full strip or the Neo's screen
+  std::string banner_;                        // message that covers the keys of a deck without a strip
+  Message message_;
+  Key home_;                                  // way back from a page that has none on this deck
+  int last_key_ = 0, toast_key_ = 0;          // toasts take the place of the key that caused them
+  uint32_t notice_at_ = 0, level_at_ = 0;     // level_at_: when an adjust key was last used
+  Press press_[proto::MAX_KEYS];
   Press dial_press_[4];
   int named_ = -1;                            // dial that shows the name of its new mode
   uint32_t named_at_ = 0;

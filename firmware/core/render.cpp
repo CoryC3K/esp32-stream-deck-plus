@@ -103,6 +103,31 @@ struct Canvas {
     }, &out, w, h, 3, px.data(), 90);
     return out;
   }
+  // Uncompressed, blue first. rows(y, x) says which pixel comes next, in the order it is sent.
+  template <class F> Jpeg bmp(F source) const {
+    const uint32_t size = w * h * 3;
+    Jpeg out(54 + size);
+    auto u32 = [&](int at, uint32_t v) { for (int i = 0; i < 4; i++) out[at + i] = v >> (8 * i); };
+    out[0] = 'B'; out[1] = 'M';
+    u32(2, out.size()); u32(10, 54); u32(14, 40); u32(18, w); u32(22, h);
+    out[26] = 1; out[28] = 24;
+    u32(34, size); u32(38, 3780); u32(42, 3780);
+    uint8_t* p = &out[54];
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++, p += 3) {
+        const uint8_t* s = &px[source(x, y) * 3];
+        p[0] = s[2]; p[1] = s[1]; p[2] = s[0];
+      }
+    return out;
+  }
+  // As the deck wants it: only the Stream Deck + takes pictures the right way up.
+  Jpeg encode(const proto::Model& m) {
+    if (m.wire == proto::Model::Mini) return bmp([this](int x, int y) { return x * w + w - 1 - y; });
+    if (m.wire == proto::Model::First) return bmp([this](int x, int y) { return y * w + w - 1 - x; });
+    if (!m.dials)
+      for (int i = 0, j = w * h - 1; i < j; i++, j--) std::swap_ranges(&px[i * 3], &px[i * 3] + 3, &px[j * 3]);
+    return jpeg();
+  }
 };
 
 float width(const std::vector<int>& t, float px) {
@@ -146,33 +171,106 @@ std::vector<std::vector<int>> wrap(const std::string& s, float px, float max_w) 
 }
 }  // namespace
 
-Jpeg render_key(const KeyLook& k) {
-  Canvas c(120, 120, k.bg);
-  float px = 22;
-  auto lines = wrap(k.label, px, 112);
+// Keys are laid out on 120 x 120 units, whatever their size in pixels.
+Jpeg render_key(const KeyLook& k, const proto::Model& m) {
+  const float u = m.px / 120.f;
+  // Letters below about 12 pixels are hard to read, so small keys get larger ones and less room for the icon.
+  const float most = (m.px < 90 ? 24 : 22) * u, least = (m.px < 90 ? 19 : 17) * u, room_w = 112 * u;
+  Canvas c(m.px, m.px, k.bg);
+  float px = most;
+  auto lines = wrap(k.label, px, room_w);
   auto widest = [&] { float w = 0; for (auto& l : lines) w = std::max(w, width(l, px)); return w; };
-  while (px > 17 && widest() > 112) { px -= 1; lines = wrap(k.label, px, 112); }
+  while (px > least && widest() > room_w) { px -= u; lines = wrap(k.label, px, room_w); }
   const bool icon = !k.icon.empty(), has_value = !k.value.empty(), label = !k.label.empty();
   const float lh = px * 0.95f, block = lh * lines.size();
   float base;
   if (icon || has_value) {
-    base = 113 - block + lh * 0.8f;
-    float room = label ? 113 - block : 120;              // space above the label
+    base = 113 * u - block + lh * 0.8f;
+    float room = label ? 113 * u - block : 120 * u;      // space above the label
     if (has_value) {
-      float vp = 34;
+      float vp = 34 * u;
       auto v = decode(k.value);
-      while (vp > 18 && width(v, vp) > 112) vp -= 2;
-      line(c, v, vp, 60, room / 2 + vp * 0.3f, 112, k.icon_fg);
+      while (vp > 18 * u && width(v, vp) > room_w) vp -= 2 * u;
+      line(c, v, vp, 60 * u, room / 2 + vp * 0.3f, room_w, k.icon_fg);
     } else if (int cp = icon_codepoint(k.icon)) {
-      float size = std::min(room - 8, 76.f), s = stbtt_ScaleForPixelHeight(&icon_font, size);
-      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60, room / 2 + 2, k.icon_fg);
+      float size = std::min(room - 8 * u, 76.f * u), s = stbtt_ScaleForPixelHeight(&icon_font, size);
+      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60 * u, room / 2 + 2 * u, k.icon_fg);
     }
   } else {
-    base = 60 - block / 2 + lh * 0.8f;
+    base = 60 * u - block / 2 + lh * 0.8f;
   }
   if (label)
-    for (size_t i = 0; i < lines.size(); i++) line(c, lines[i], px, 60, base + lh * i, 114, k.fg);
-  return c.jpeg();
+    for (size_t i = 0; i < lines.size(); i++) line(c, lines[i], px, 60 * u, base + lh * i, 114 * u, k.fg);
+  return c.encode(m);
+}
+
+// ---- messages on keys
+// Breaks long words after - / . : and, only if told to, anywhere.
+static std::vector<std::string> pieces(const std::string& word, float px, float max_w, bool anywhere) {
+  std::vector<std::string> v{""};
+  for (size_t i = 0, from = 0; i < word.size(); i++)
+    if (i + 1 == word.size() || strchr("-/.:", word[i])) {
+      const std::string part = word.substr(from, i + 1 - from);
+      if (!v.back().empty() && width(decode(v.back() + part), px) > max_w) v.push_back("");
+      if (!anywhere || width(decode(v.back() + part), px) <= max_w) v.back() += part;
+      else
+        for (size_t c = 0; c < part.size();) {
+          size_t n = 1;
+          while (c + n < part.size() && (part[c + n] & 0xC0) == 0x80) n++;   // the rest of one UTF-8 letter
+          if (width(decode(v.back() + part.substr(c, n)), px) > max_w) v.push_back("");
+          v.back() += part.substr(c, n);
+          c += n;
+        }
+      from = i + 1;
+    }
+  return v;
+}
+Message fit_message(const std::string& title, const std::string& detail, int keys) {
+  Message m;
+  for (float px = 26;; px -= 2) {
+    m.px = px;
+    m.cells.clear();
+    const bool last = px <= 18;              // smaller is too hard to read
+    bool cut = false;
+    const size_t most = 116 / px;            // lines on a key
+    for (const std::string* text : {&title, &detail}) {
+      const bool first = text == &title;
+      std::vector<std::vector<std::string>> words;     // each in the pieces it has to be broken into
+      for (size_t i = 0; i < text->size();) {
+        const size_t end = std::min(text->find(' ', i), text->size());
+        if (end > i) words.push_back(pieces(text->substr(i, end - i), px, 112, last));
+        i = end + 1;
+      }
+      bool fresh = true;                     // the detail starts on its own key
+      for (auto& w : words) {
+        auto* lines = fresh ? nullptr : &m.cells.back().lines;
+        if (lines && w.size() == 1 && width(decode(lines->back() + " " + w[0]), px) <= 112) { lines->back() += " " + w[0]; continue; }
+        if (!lines || lines->size() + w.size() > most) { m.cells.push_back({{}, first}); lines = &m.cells.back().lines; }
+        lines->insert(lines->end(), w.begin(), w.end());
+        fresh = false;
+      }
+    }
+    for (auto& c : m.cells) for (auto& l : c.lines) cut |= width(decode(l), px) > 112;
+    if (last || (!cut && (int)m.cells.size() <= keys)) return m;
+  }
+}
+Jpeg render_message(const Message& t, int cell, const proto::Model& m, uint32_t bg) {
+  Canvas c(m.px, m.px, bg);
+  if (cell >= 0 && cell < (int)t.cells.size()) {
+    const float u = m.px / 120.f, px = t.px * u;
+    const auto& l = t.cells[cell].lines;
+    for (size_t i = 0; i < l.size(); i++)
+      line(c, decode(l[i]), px, 60 * u, 60 * u + px * (i + 0.8f - l.size() / 2.f), 116 * u, t.cells[cell].title ? 0xFFFFFF : 0xFFC45C);
+  }
+  return c.encode(m);
+}
+Jpeg render_bar(const std::string& text, const proto::Model& m) {
+  Canvas c(m.bar_w, m.bar_h, 0);
+  float px = 30;
+  const auto t = decode(text);
+  while (px > 18 && width(t, px) > m.bar_w - 12) px -= 1;
+  line(c, t, px, m.bar_w / 2.f, m.bar_h / 2.f + px * 0.3f, m.bar_w - 12, 0xFFFFFF);
+  return c.encode(m);
 }
 
 uint32_t hue_rgb(int hue) {
@@ -277,39 +375,42 @@ static uint32_t mix(uint32_t a, uint32_t b, float t) {
 }
 static constexpr uint32_t BOOT_BLUE = 0x1E8CFF, BOOT_AMBER = 0xFFB43C, BOOT_RED = 0xFF5340;
 
-Jpeg render_boot_step(const BootStep& b, unsigned frame) {
+Jpeg render_boot_step(const BootStep& b, unsigned frame, const proto::Model& m) {
   const bool active = b.state == BootStep::Active;
   const uint32_t col = b.state == BootStep::Done ? BOOT_AMBER : b.state == BootStep::Failed ? BOOT_RED : active ? BOOT_BLUE : 0x5A5A5A;
-  Canvas c(120, 120, 0);
+  const float u = m.px / 120.f;
+  Canvas c(m.px, m.px, 0);
   // A glow behind the icon. It breathes on the step that is being worked on.
   const float glow = b.state == BootStep::Waiting ? 0 : active ? 0.34f + 0.2f * std::sin(frame * 1.2f) : 0.34f;
   if (glow > 0)
-    for (int y = 0; y < 120; y++)
-      for (int x = 0; x < 120; x++) {
-        const float d2 = ((x - 60) * (x - 60) + (y - 48) * (y - 48)) / 4200.f;
+    for (int y = 0; y < m.px; y++)
+      for (int x = 0; x < m.px; x++) {
+        const float dx = x / u - 60, dy = y / u - 48, d2 = (dx * dx + dy * dy) / 4200.f;
         if (d2 < 1) c.put(x, y, col, 255 * glow * (1 - d2) * (1 - d2));
       }
   if (int cp = icon_codepoint(b.icon))
-    c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), stbtt_ScaleForPixelHeight(&icon_font, 62), 60, 48, b.state == BootStep::Waiting ? col : mix(col, 0xFFFFFF, 0.45f));
-  float px = 18;
+    c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), stbtt_ScaleForPixelHeight(&icon_font, 62 * u), 60 * u, 48 * u, b.state == BootStep::Waiting ? col : mix(col, 0xFFFFFF, 0.45f));
+  float px = (m.px < 90 ? 22 : 18) * u;
   const auto label = decode(b.label);
-  while (px > 14 && width(label, px) > 116) px -= 0.5f;
-  line(c, label, px, 60, 107, 117, b.state == BootStep::Waiting ? 0x8A8A8A : 0xFFFFFF);
-  return c.jpeg();
+  while (px > 14 * u && width(label, px) > 116 * u) px -= 0.5f * u;
+  line(c, label, px, 60 * u, 107 * u, 117 * u, b.state == BootStep::Waiting ? 0x8A8A8A : 0xFFFFFF);
+  return c.encode(m);
 }
-Jpeg render_boot_wave(int key, float progress, bool failed, unsigned frame) {
-  Canvas c(120, 120, 0);
-  // One wave runs through all four keys. The gap between two keys is about two bars wide.
+Jpeg render_boot_wave(int key, int count, float progress, bool failed, unsigned frame, const proto::Model& m) {
+  const float u = m.px / 120.f;
+  auto at = [&](int v) { return (int)std::lround(v * u); };
+  Canvas c(m.px, m.px, 0);
+  // The gap between two keys is about two bars wide.
   for (int i = 0; i < 5; i++) {
     const int n = key * 7 + i;
     const float wave = 0.5f + 0.5f * std::sin(n * 0.52f - frame * 1.1f), swell = 0.5f + 0.5f * std::sin(n * 0.19f - frame * 0.45f + 1);
     const int half = failed ? 5 : 6 + std::lround(44 * wave * (0.45f + 0.55f * swell));
-    const uint32_t col = failed ? mix(0x000000, BOOT_RED, 0.55f) : n / 26.f <= progress ? BOOT_AMBER : mix(0x0A3F9E, BOOT_BLUE, wave);
-    const int x = 8 + i * 22;
-    c.rect(x, 60 - half, x + 14, 60 + half, col);
-    for (int y : {60 - half, 60 + half - 1}) for (int u : {x, x + 13}) c.rect(u, y, u + 1, y + 1, 0);   // softer corners
+    const uint32_t col = failed ? mix(0x000000, BOOT_RED, 0.55f) : n / (count * 7 - 2.f) <= progress ? BOOT_AMBER : mix(0x0A3F9E, BOOT_BLUE, wave);
+    const int x0 = at(8 + i * 22), x1 = at(22 + i * 22), y0 = at(60 - half), y1 = at(60 + half);
+    c.rect(x0, y0, x1, y1, col);
+    for (int y : {y0, y1 - 1}) for (int x : {x0, x1 - 1}) c.rect(x, y, x + 1, y + 1, 0);   // softer corners
   }
-  return c.jpeg();
+  return c.encode(m);
 }
 Jpeg render_boot_strip(const std::string& title, const std::string& detail, float progress, bool failed) {
   Canvas c(800, 100, 0);

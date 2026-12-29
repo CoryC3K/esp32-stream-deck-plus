@@ -30,6 +30,12 @@ static std::string parse_key(const cJSON* j, Key& k) {
     k.type = Key::Entity;
     k.entity = str(j, "entity");
     if (!dotted(k.entity)) return "\"" + k.entity + "\" is not an entity ID";
+  } else if (type == "adjust") {
+    k.type = Key::Adjust;
+    k.entity = str(j, "entity");
+    k.step = num(j, "step", 10, -50, 50);
+    if (!k.step) k.step = 10;
+    if (!dotted(k.entity)) return "\"" + k.entity + "\" is not an entity ID";
   } else if (type == "page") {
     k.type = Key::Page;
     k.page = str(j, "page");
@@ -65,9 +71,9 @@ std::string parse_layout(const char* json, Layout& out) {
   std::string err;
   if (const cJSON* s = cJSON_GetObjectItemCaseSensitive(r, "shows")) {
     l.shows.given = true;
-    l.shows.hold = num(s, "hold", 0, 0, 8) - 1;       // written as key 1-8, like in the editor
-    l.shows.colors = num(s, "colors", 0, 0, 8) - 1;
-    l.shows.storm = num(s, "storm", 0, 0, 8) - 1;
+    l.shows.hold = num(s, "hold", 0, 0, proto::MAX_KEYS) - 1;       // counted from 1, like in the editor
+    l.shows.colors = num(s, "colors", 0, 0, proto::MAX_KEYS) - 1;
+    l.shows.storm = num(s, "storm", 0, 0, proto::MAX_KEYS) - 1;
     for (auto [name, list] : {std::pair{"lights", &l.shows.lights}, {"groups", &l.shows.groups}}) {
       const cJSON* t;
       cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(s, name)) {
@@ -86,7 +92,7 @@ std::string parse_layout(const char* json, Layout& out) {
     p.name = str(pj, "name");
     if (p.id.empty()) { err = "A page has no id."; break; }
     const cJSON* kj = cJSON_GetObjectItemCaseSensitive(pj, "keys");
-    for (int i = 0; i < 8 && err.empty(); i++) {
+    for (int i = 0; i < proto::MAX_KEYS && err.empty(); i++) {
       err = parse_key(cJSON_GetArrayItem(kj, i), p.keys[i]);
       if (!err.empty()) err = "Page " + p.name + ", key " + std::to_string(i + 1) + ": " + err + ".";
     }
@@ -117,10 +123,22 @@ std::string parse_layout(const char* json, Layout& out) {
   return err;
 }
 
+std::string starter_layout(const char* plus, const proto::Model& m) {
+  if (m.dials) return plus;
+  std::string none;
+  for (int i = 0; i < m.keys() - 4; i++) none += "null,";
+  return R"~({"version":1,"brightness":70,"idle_minutes":0,"idle_brightness":0,"wifi_save":false,"shows":null,"pages":[
+{"id":"home","name":"Home","keys":[null,null,)~" + none + R"~({"type":"page","page":"more","label":"More","icon":"arrow-right"},
+{"type":"action","action":"light.turn_off","data":{"entity_id":"all"},"targets":[],"hold":true,"label":"All lights off (hold)","icon":"power","color":"#6B1512"}]},
+{"id":"more","name":"More","keys":[null,)~" + none + R"~({"type":"adjust","entity":"deck.brightness","step":-10,"label":"Deck dimmer","icon":"brightness-4"},
+{"type":"adjust","entity":"deck.brightness","step":10,"label":"Deck brighter","icon":"brightness-7"},
+{"type":"page","page":"home","label":"Back","icon":"arrow-left"}]}]})~";
+}
+
 std::vector<std::string> layout_entities(const Layout& l) {
   std::vector<std::string> v;
   for (auto& p : l.pages) {
-    for (auto& k : p.keys) if (k.type == Key::Entity) v.push_back(k.entity);
+    for (auto& k : p.keys) if (k.type == Key::Entity || (k.type == Key::Adjust && k.entity != DECK_BRIGHTNESS)) v.push_back(k.entity);
     for (auto& d : p.dials) if (!d.entity.empty() && d.entity != DECK_BRIGHTNESS) v.push_back(d.entity);
   }
   if (l.shows.hold >= 0) {

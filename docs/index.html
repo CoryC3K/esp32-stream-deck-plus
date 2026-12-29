@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stream Deck + installer</title>
+<title>Stream Deck installer</title>
 <style>
 :root{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
@@ -36,7 +36,7 @@ footer .wrap{padding-block:24px}
 <body>
 <header class="top"><div class="wrap">
   <div>
-    <h1>Stream Deck + for Home Assistant, with no computer in between</h1>
+    <h1>Stream Deck for Home Assistant, with no computer in between</h1>
     <p>This installs the firmware on an ESP32-S3 board with 16 MB of flash and 8 MB of PSRAM (N16R8). Connect the board's <strong>COM</strong> port to this computer first.</p>
     <esp-web-install-button manifest="manifest.json">
       <button slot="activate">Install</button>
@@ -67,7 +67,7 @@ footer .wrap{padding-block:24px}
 </main>
 
 <footer><div class="wrap">
-  <p>Tested on two boards and one Stream Deck +. A hobby project, not made or endorsed by Elgato, Espressif or Home Assistant. <a class="repo" href="https://github.com">Source code, guide and licenses</a></p>
+  <p>Tested on two boards and one Stream Deck +. Models with keys only (MK.2, V2, XL, Neo, Mini and the original) are supported but have not been tried on a real one yet. A hobby project, not made or endorsed by Elgato, Espressif or Home Assistant. <a class="repo" href="https://github.com">Source code, guide and licenses</a></p>
 </div></footer>
 <script>
 fetch("manifest.json").then(r=>r.json()).then(m=>{document.getElementById("v").textContent=m.version});
