@@ -3,8 +3,16 @@
 Plug an Elgato Stream Deck into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
 
-It was made for the **Stream Deck +**. Support for the **models with keys only** is new and still needs people to try it, see
-[which decks work](#which-decks-work).
+## New in 1.8.1: more Stream Decks, and testers wanted
+
+The firmware now has support for the **MK.2, V2, XL, Neo, Mini and the first Stream Deck**, not only the Stream Deck +.
+It should work, but so far it has **only run in a simulator** for these models, because I only have a Stream Deck +.
+
+**Do you have one of them? Please try it and [tell me how it went](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A)**, whether it works or not.
+See [which decks work](#which-decks-work) and [how a deck without dials is used](#decks-with-keys-only).
+
+Also new: keys that turn something up or down, the version number on the start-up screen, and a deck that loses its USB connection
+should now come back by itself.
 
 ![The deck with a demo home](docs/images/deck-home.png)
 
@@ -36,8 +44,8 @@ This is a hobby project. It is not made or endorsed by Elgato, Corsair, Espressi
 | The first Stream Deck (USB ID 0fd9:0060) | **Not tried on a real one yet.** Pictures take about a quarter of a second per key. |
 | Stream Deck + XL, Studio, Pedal | Not supported. The firmware refuses them. |
 
-The untested ones were only checked in a simulator, against two open source Stream Deck libraries. If you have one, please try it and open an issue,
-whether it works or not. Include the lines that start with `deck` from **Settings**, **Log**.
+The untested ones were only checked in a simulator, against two open source Stream Deck libraries. If you have one, please
+[report how it went](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A). Include the lines that start with `deck` from **Settings**, **Log**, without your network name and addresses.
 
 ## What it has been tested with
 
@@ -189,8 +197,8 @@ Any key or dial stops the show, and the lamps go back to how they were.
 
 ## Updating
 
-Download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
-You can also use the installer page again. Leave **Erase device** unticked to keep your settings.
+The installer page always has the newest version. To update over Wi-Fi instead, download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
+On the installer page, leave **Erase device** unticked to keep your settings.
 
 ## If something is wrong
 
