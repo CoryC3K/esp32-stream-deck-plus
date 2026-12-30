@@ -652,11 +652,14 @@ void App::turn_hue(const std::string& id, int hue, uint32_t now) {
   hues_[id] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
   entity_changed(id);
 }
+void App::set_brightness(int percent) {
+  brightness_ = std::clamp(percent, 5, 100);
+  if (!asleep_) out_.brightness(brightness_);
+  entity_changed(DECK_BRIGHTNESS);
+}
 void App::turn(const Dial& d, int clicks, uint32_t now, bool snap) {
   if (d.entity == DECK_BRIGHTNESS) {
-    brightness_ = std::clamp(brightness_ + clicks * d.step, 5, 100);
-    out_.brightness(brightness_);
-    entity_changed(d.entity);
+    set_brightness(brightness_ + clicks * d.step);
     return;
   }
   if (!usable(find(d.entity)) || ha_ != Ha::Ready) return;

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstring>
 #include "app.h"
+#include "native.h"
 typedef void (*Cb)(int kind, int a, int b, const uint8_t* d, size_t n);
 static App* app; static Cb cb; static proto::Decoder dec; static const proto::Model* model = &proto::plus();
 static int rssi = -58;
@@ -35,6 +36,17 @@ const char* sim_starter(const char* plus) { static std::string s; s = starter_la
 void sim_suggest() { app->suggest(); }
 int sim_suggest_state() { return app->suggestions().state(); }
 const char* sim_fill(const char* plus) { static std::string s; s = app->suggestions().fill(starter_layout(plus, *model), *model); return s.c_str(); }
+void sim_set_brightness(int p) { app->set_brightness(p); }
+int sim_get_brightness() { return app->brightness(); }
+// The device connection: one client at a time.
+static NativeApi* napi; static std::string nout;
+void nat_open(const char* name, const char* mac) {
+  delete napi;
+  napi = new NativeApi({name, mac, "1.2.3", "Stream Deck +"}, {[](int p) { cb(5, p, 0, nullptr, 0); }, [] { cb(6, 0, 0, nullptr, 0); }});
+}
+int nat_feed(const uint8_t* d, size_t n) { return napi->feed((const char*)d, n, nout); }
+void nat_update(int brightness, int deck) { napi->update({brightness, !!deck}, nout); }
+size_t nat_take(uint8_t* o, size_t max) { size_t n = std::min(max, nout.size()); memcpy(o, nout.data(), n); nout.erase(0, n); return n; }
 // The keys' texts, lines separated by |, keys by newlines.
 const char* sim_message(const char* t, const char* d, int keys) {
   static std::string s; s.clear();

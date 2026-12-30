@@ -187,6 +187,26 @@ A layout made for a larger deck keeps the keys that don't fit, but doesn't show 
 Under **Settings** you can download the layout as a file and load it again. [examples/demo-layout.json](examples/demo-layout.json) is
 the one in the pictures. It uses the devices of Home Assistant's `demo` integration.
 
+### In Home Assistant
+
+Home Assistant finds the deck by itself, with nothing to install. Under **Settings**, **Devices & services**, it appears as
+**Stream Deck** in the **Discovered** list. Press **Add**, then **Submit**. It's listed under ESPHome, because the deck
+speaks that protocol, but it isn't an ESPHome device and can't be updated or edited from there.
+
+- **Visit** on its device page opens the deck's own page.
+- **Brightness** and **Restart** can be used there and in automations. Brightness goes back to the one in the layout when
+  the deck restarts or you save a layout.
+- **Deck** tells whether the Stream Deck is plugged into the board.
+
+This is optional, and it doesn't replace the access token: the keys and dials still need that.
+
+**The editor in Home Assistant's menu:** go to **Settings**, **Dashboards**, **Add dashboard**, **Webpage**, and enter `http://` followed by
+[the board's IP address](#finding-the-ip-address). This only works while you open Home Assistant itself with `http://` on your home network, because browsers
+don't show an `http://` page inside an `https://` one.
+
+If the deck isn't found, press **Add integration**, choose **ESPHome** and enter the board's IP address. Like the deck's own page, this connection has no
+password, so anyone on your network can use it.
+
 ### Hidden light shows
 
 > **Photosensitivity warning:** both shows change lights suddenly, and the storm includes flashes. They can affect people with

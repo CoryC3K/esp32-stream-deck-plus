@@ -17,6 +17,7 @@
 #include "app.h"
 #include "deck_usb.h"
 #include "ha.h"
+#include "native_server.h"
 #include "net.h"
 #include "store.h"
 #include "web.h"
@@ -27,12 +28,13 @@ extern const char icons_start[] asm("_binary_icons_txt_start"), icons_end[] asm(
 extern const char default_layout[] asm("_binary_default_layout_json_start");
 
 struct Msg {
-  enum { HaText, HaDrop, Input, Attached, NewLayout, NewHa } type;
+  enum { HaText, HaDrop, Input, Attached, NewLayout, NewHa, Brightness } type;
   std::string text = {};
   proto::Event ev = {proto::Event::KeyUp};
   std::unique_ptr<Layout> layout = {};
   const proto::Model* model = nullptr;   // Attached
   int connection = 0;                // HaText, HaDrop: which one it came from
+  int percent = 0;                   // Brightness
 };
 static QueueHandle_t queue;
 static std::mutex app_mtx;           // the app belongs to app_task; the web page only reads its status
@@ -156,6 +158,7 @@ static void app_task(void*) {
           net_power_save(m->layout->wifi_save);
           app->set_layout(std::move(*m->layout));
           break;
+        case Msg::Brightness: app->set_brightness(m->percent); break;
         case Msg::NewHa:
           ha_stop();
           app->ha_restart();
@@ -297,5 +300,25 @@ extern "C" void app_main() {
     return WebHooks::Info{layout_rev, !store_get("filled").empty(), fill != NoFill && app->ha() == App::Ha::Ready};
   };
   web_start(std::move(w));
+
+  NativeServer n;
+  n.info = [] {
+    std::string mac = net_mac();
+    for (char& c : mac) c = toupper(c);
+    return NativeApi::Info{net_name(), mac, esp_app_get_description()->version, std::string((*deck).name) + " on an ESP32-S3"};
+  };
+  n.state = [] {
+    const bool attached = deck_usb_info().attached;
+    std::lock_guard g(app_mtx);
+    return NativeApi::State{app->brightness(), attached};
+  };
+  n.hooks.brightness = [](int percent) { Msg* m = new Msg{Msg::Brightness}; m->percent = percent; post(m); };
+  n.hooks.restart = [] {
+    if (web_updating()) return;
+    ESP_LOGW(TAG, "restart asked for in Home Assistant");
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+  };
+  native_start(std::move(n));
   ESP_LOGI(TAG, "ready");
 }

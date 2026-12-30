@@ -70,6 +70,8 @@ class App {
   void ha_restart() { ha_ = Ha::Offline; offline_since_ = 0; id_ = sub_ = sub_members_ = 0; suggest_.lost(); }  // new address or token
   void ha_text(const char* json, size_t len);
   void input(const proto::Event& e, uint32_t now);
+  int brightness() const { return brightness_; }   // of the deck, while it is in use
+  void set_brightness(int percent);                // like its dial: until a restart or a saved layout
   // Does timed work and draws at most one tile. True if there is more to draw.
   bool tick(uint32_t now);
 
