@@ -1,10 +1,13 @@
 #include "net.h"
+#include <algorithm>
 #include <atomic>
 #include <cJSON.h>
 #include <cstring>
+#include <map>
 #include <set>
 #include <vector>
 #include <esp_event.h>
+#include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_netif.h>
 #include <esp_timer.h>
@@ -47,6 +50,75 @@ static void start_mdns() {
   mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
 }
 
+static std::string to_json(cJSON* o) {
+  char* p = cJSON_PrintUnformatted(o);
+  std::string s = p ? p : "[]";
+  cJSON_free(p);
+  cJSON_Delete(o);
+  return s;
+}
+static bool answers(const std::string& host) {
+  const std::string url = "http://" + host + "/manifest.json";   // needs no login, so it can't count as a failed one
+  esp_http_client_config_t c = {};
+  c.url = url.c_str();
+  c.timeout_ms = 1500;
+  c.disable_auto_redirect = true;
+  esp_http_client_handle_t h = esp_http_client_init(&c);
+  if (!h) return false;
+  const bool ok = esp_http_client_open(h, 0) == ESP_OK && esp_http_client_fetch_headers(h) >= 0 && esp_http_client_get_status_code(h) > 0;
+  esp_http_client_cleanup(h);
+  return ok;
+}
+// Home Assistant announces itself on the local network (its zeroconf integration, on by default).
+std::string net_find_ha() {
+  struct Found { std::string name, secure; uint16_t port = 0; std::vector<uint32_t> ips; };
+  std::map<std::string, Found> found;                  // by host name, which is unique to each installation
+  mdns_result_t* list = nullptr;
+  const esp_err_t e = mdns_query_ptr("_home-assistant", "_tcp", 3000, 16, &list);
+  if (e != ESP_OK) ESP_LOGW(TAG, "search failed: %s", esp_err_to_name(e));
+  for (auto* r = list; r; r = r->next) {               // one result for each interface, and for IPv4 and IPv6
+    if (!r->hostname || !r->port) continue;
+    Found& f = found[r->hostname];
+    f.port = r->port;
+    if (f.name.empty() && r->instance_name) f.name = r->instance_name;
+    for (size_t i = 0; i < r->txt_count; i++) {
+      const char *k = r->txt[i].key, *v = r->txt[i].value;
+      if (k && v && !strcmp(k, "internal_url") && !strncmp(v, "https://", 8)) f.secure = v;
+    }
+    esp_netif_ip_info_t own = {};
+    if (r->esp_netif) esp_netif_get_ip_info(r->esp_netif, &own);
+    for (auto* a = r->addr; a; a = a->next) {
+      if (a->addr.type != ESP_IPADDR_TYPE_V4) continue;
+      const uint32_t ip4 = a->addr.u_addr.ip4.addr;
+      if (std::find(f.ips.begin(), f.ips.end(), ip4) != f.ips.end()) continue;
+      const bool near = !((ip4 ^ own.ip.addr) & own.netmask.addr);   // in the board's own network: try it first
+      f.ips.insert(near ? f.ips.begin() : f.ips.end(), ip4);
+    }
+  }
+  mdns_query_results_free(list);
+
+  cJSON* out = cJSON_CreateArray();
+  for (auto& [id, f] : found) {
+    std::string host;
+    // It can also announce addresses that only work inside its own computer, such as Docker's.
+    for (size_t i = 0; i < f.ips.size() && i < 4 && host.empty(); i++) {
+      char b[24];
+      const esp_ip4_addr_t a = {f.ips[i]};
+      snprintf(b, sizeof b, IPSTR ":%u", IP2STR(&a), f.port);
+      if (answers(b)) host = b;
+    }
+    if (host.empty()) host = f.secure;                 // it may only take https, which needs its name
+    ESP_LOGI(TAG, "found Home Assistant \"%s\": %s", f.name.c_str(), host.empty() ? "does not answer" : host.c_str());
+    if (host.empty()) continue;
+    cJSON* o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "name", f.name.c_str());
+    cJSON_AddStringToObject(o, "host", host.c_str());
+    cJSON_AddItemToArray(out, o);
+  }
+  if (found.empty()) ESP_LOGI(TAG, "no Home Assistant announced itself");
+  return to_json(out);
+}
+
 #if CONFIG_DECK_EMULATED_ETHERNET
 void net_start(const std::string&, const std::string&) {
   esp_netif_config_t nc = ESP_NETIF_DEFAULT_ETH();
@@ -60,6 +132,8 @@ void net_start(const std::string&, const std::string&) {
   ESP_ERROR_CHECK(esp_netif_attach(n, esp_eth_new_netif_glue(h)));
   esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, got_ip, nullptr);
   ESP_ERROR_CHECK(esp_eth_start(h));
+  bool all = true;                                      // or it drops multicast, and with it mDNS
+  esp_eth_ioctl(h, ETH_CMD_S_PROMISCUOUS, &all);
   start_mdns();
 }
 int net_rssi() { return 0; }
@@ -201,10 +275,6 @@ std::string net_scan() {
       if (!s.empty() && seen.insert(s).second) cJSON_AddItemToArray(out, cJSON_CreateString(s.c_str()));
     }
   }
-  char* p = cJSON_PrintUnformatted(out);
-  std::string s = p ? p : "[]";
-  cJSON_free(p);
-  cJSON_Delete(out);
-  return s;
+  return to_json(out);
 }
 #endif

@@ -203,6 +203,7 @@ static esp_err_t put_layout(httpd_req_t* r) {
   return e.empty() ? json(r, "{\"ok\":true}") : fail(r, "400 Bad Request", e);
 }
 static esp_err_t get_scan(httpd_req_t* r) { return guard(r, true) ? json(r, net_scan()) : ESP_OK; }
+static esp_err_t get_find(httpd_req_t* r) { return guard(r) ? json(r, net_find_ha()) : ESP_OK; }
 
 static void restart_soon() {
   esp_timer_handle_t t;
@@ -385,6 +386,7 @@ void web_start(WebHooks h) {
   on(HTTP_PUT, "/api/layout", put_layout);
   on(HTTP_GET, "/api/entities", get_entities);
   on(HTTP_GET, "/api/scan", get_scan);
+  on(HTTP_GET, "/api/find", get_find);
   on(HTTP_POST, "/api/wifi", post_wifi);
   on(HTTP_POST, "/api/ha", post_ha);
   on(HTTP_POST, "/api/update", post_update);

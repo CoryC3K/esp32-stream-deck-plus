@@ -55,6 +55,14 @@ input[type=range]{width:100%;accent-color:var(--amber)}input[type=checkbox]{acce
 .icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));max-height:200px;overflow:auto;gap:4px;margin-top:6px}
 .icons button{font:normal 26px/1 mdi;padding:8px 0}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.steps{margin-top:16px;border:1px solid var(--amber);border-radius:9px;padding:12px 14px}
+.steps summary{font-weight:600;cursor:pointer}
+.steps ol{margin:12px 0 0;padding-left:22px}
+.steps li{margin:0 0 12px;line-height:1.45}
+.steps small{display:block;color:var(--dim);margin-top:6px;font-size:13.5px}
+.steps li .hint{margin:0}
+.btn{display:inline-block;background:var(--amber);color:#2b1c00;font-weight:600;text-decoration:none;border-radius:8px;padding:8px 14px}
+.btn:hover{background:#ffd382}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chips button{padding:3px 9px;font-size:13px;overflow-wrap:anywhere;text-align:left}
 #warn{border-color:#8a4238;background:#2c1d1b}
@@ -110,6 +118,27 @@ async function wifiSetup(){
 }
 function haForm(){
   const host=el("input",{value:S.ha_host||"",placeholder:"192.168.1.50:8123",autocapitalize:"off",autocomplete:"off"}),tok=el("textarea",{rows:3,placeholder:S.has_token?"Saved. Leave empty to keep it.":""});
+  const found=el("p",{className:"hint",role:"status"}),picks=el("div",{className:"row"}),again=el("button",{},"Search the network");
+  const find=async()=>{again.disabled=true;picks.replaceChildren();found.textContent="Looking for Home Assistant on your network…";
+    let l=[];try{l=await(await api("find")).json()}catch{}
+    again.disabled=false;
+    if(!l.length)found.textContent="Didn't find Home Assistant. Enter its IP address, for example 192.168.1.50.";
+    else if(l.length===1&&[l[0].host,""].includes(host.value.trim())){host.value=l[0].host;aim();found.textContent='Found "'+l[0].name+'".'}
+    else{found.textContent=l.length>1?"Found more than one. Pick yours:":"Found:";picks.append(...l.map(h=>el("button",{onclick:()=>{host.value=h.host;aim()}},h.name+" · "+h.host)))}};
+  again.onclick=find;if(!S.ha_host)find();
+  // Home Assistant's own page for making a token, at whatever address is filled in above.
+  const link=el("a",{className:"btn",target:"_blank",rel:"noopener noreferrer"},"Open Home Assistant's Security page ↗"),need=el("p",{className:"hint"},"Fill in the address first, and a button to the right page appears here.");
+  const aim=()=>{let h=host.value.trim().replace(/^ws(?=s?:\/\/)/i,"http"),u;if(h&&!/^https?:\/\//i.test(h))h="http://"+h;
+    try{u=new URL("/profile/security",h);if(u.protocol==="http:"&&!/^http:\/\/[^/]*:\d/i.test(h))u.port=8123;u=u.href}catch{}
+    if(u)link.href=u;link.hidden=!u;need.hidden=!!u};
+  host.oninput=aim;aim();
+  const help=el("details",{className:"steps",open:!S.has_token},el("summary",{},"How to get a token"),el("ol",{},
+    el("li",{},need,link,el("small",{},"It opens in a new tab. Sign in with an administrator account if it asks.")),
+    el("li",{},"Scroll to the very bottom, to ",el("b",{},"Long-lived access tokens"),", and press ",el("b",{},"Create token"),"."),
+    el("li",{},"Type a name, such as ",el("b",{},"Stream Deck"),", and press ",el("b",{},"Create token")," again."),
+    el("li",{},"Copy the long code it shows. ",el("b",{},"Home Assistant shows it only this once.")),
+    el("li",{},"Come back to this tab and paste it below.")),
+    el("p",{className:"hint"},"Button doesn't work? In Home Assistant, press your name at the bottom of the left menu (on a phone, open the menu with ☰ first), then Security."));
   const go=el("button",{className:"main"},"Connect");
   go.onclick=async()=>{go.disabled=true;try{
     await api("ha",{method:"POST",body:JSON.stringify({host:host.value.trim(),token:tok.value.trim()})});
@@ -117,8 +146,8 @@ function haForm(){
     if(S.app?.ha==="ready"){say("Connected to Home Assistant.");await loadEnts();for(let i=0;i<20&&S.filling;i++){await new Promise(r=>setTimeout(r,1000));await poll()}view="deck";show()}
     else say(S.app?.ha==="bad_token"?"Home Assistant rejected that token.":"No answer from that address yet. Check it, and use the IP address rather than a name.",1)}
     catch(e){say(e.message,1)}go.disabled=false};
-  return el("div",{className:"panel"},el("h2",{},"Home Assistant"),el("label",{},"Address",host),el("label",{},"Long-lived access token",tok),
-    el("p",{className:"hint"},"Make a token in Home Assistant: your profile (bottom left), Security, Long-lived access tokens. The deck keeps it and never shows it again."),el("div",{className:"row"},go));
+  return el("div",{className:"panel"},el("h2",{},"Home Assistant"),el("label",{},"Address",host),found,picks,help,el("label",{},"Long-lived access token",tok),
+    el("p",{className:"hint"},"The deck keeps the token and never shows it again."),el("div",{className:"row"},go,again));
 }
 
 // ---- the deck picture
