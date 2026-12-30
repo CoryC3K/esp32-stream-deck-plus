@@ -22,7 +22,7 @@ should now come back by itself.
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
 - **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
-<img src="docs/images/demo.webp" width="270" alt="A lamp turns red, green and blue from the deck's color page, then a dial mixes in more color">
+<img src="docs/images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
 
 ![One dial, three modes: brightness, color temperature and color](docs/images/dial-modes.png)
 
