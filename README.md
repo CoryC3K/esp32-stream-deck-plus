@@ -105,13 +105,15 @@ Leave the deck unplugged until step 6.
    - Can't connect? Hold **BOOT**, tap **RST** (RESET on some boards), let go of BOOT and try again.
 2. **Wi-Fi.** On your phone, join the network `StreamDeck-Setup` with the password `streamdeck`. Open `http://192.168.4.1` if it doesn't
    open by itself, and enter your Wi-Fi details. The hotspot turns off once the board has joined. If the hotspot never shows up, tap **RST** once.
-3. **Personal Access Token.** Need secure way to access HA instance, through the PAT!
-    - in Home Assistant: your profile, **Security**.
-    - Create PAT with custom name for this particular ESP32
-   The editor can only list your devices with a token from an administrator account.
-4. **Home Assistant.** Back on your normal network, open `http://deck.local`
+3. **Home Assistant.** Back on your normal network, open `http://deck.local`
    (or [the board's IP address](#finding-the-ip-address)). The page looks for Home Assistant on your network and fills in its address.
-   If it finds nothing, enter Home Assistant's **IP address** (not 'homeassistant.local'). Paste the token and press **Connect**.
+   If it finds nothing, enter Home Assistant's **IP address** (not 'homeassistant.local').
+4. **Access token.** This is how the deck gets into your Home Assistant securely. The same page has a button that opens the right place:
+   - Press **Open Home Assistant's Security page**. By hand: your name at the bottom of Home Assistant's left menu, then **Security**.
+   - At the very bottom, under **Long-lived access tokens**, press **Create token** and name it after this deck.
+   - Copy the token, which is shown only once. Paste it into the deck's page and press **Connect**.
+
+   Use an administrator account, or the editor can't list your devices.
 5. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
 6. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
 
