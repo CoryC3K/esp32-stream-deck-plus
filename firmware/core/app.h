@@ -21,6 +21,14 @@ struct Link {
   std::string problem;                   // why Wi-Fi does not connect, "" = nothing known
 };
 
+// For the info screen, on top of what Link says.
+struct Details {
+  std::string ip, mac, built, restart;   // restart: why the board last started
+  std::string hotspot, password, setup_url;   // of the setup hotspot
+  int rssi = 0;                          // dBm, 0 = unknown
+  uint32_t uptime = 0;                   // seconds
+};
+
 struct Entity {
   bool found = false;
   std::string state, name, unit;
@@ -45,6 +53,7 @@ class App {
     std::function<void(int x, int w, Jpeg&&)> strip;
     std::function<void(int percent)> brightness;
     std::function<void(const std::string&)> log;
+    std::function<Details()> details;                    // asked for while the info screen is open
   };
   enum class Ha { Offline, Login, Ready, BadToken };
 
@@ -72,7 +81,7 @@ class App {
  private:
   // call: id of the command Home Assistant is still working on, 0 = none
   struct Turn { int value; uint32_t last, sent; bool dirty; int call; };
-  struct Press { bool down = false, done = false; uint32_t at = 0; int view = 0; bool on_release = false; uint32_t again = 0; };
+  struct Press { bool down = false, done = false; uint32_t at = 0; int view = 0; bool on_release = false; uint32_t again = 0; bool corner = false; };
 
   const Page& page() const { return overlay_.empty() ? layout_.pages[page_] : overlay_page_; }
   const Key& key_at(int i) const;             // as shown on this deck
@@ -119,6 +128,13 @@ class App {
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now
   void wake();
+  // Info screen: hold both upper corner keys. Works in every state, as it is for when something doesn't.
+  bool is_corner(int key) const { return key == 0 || key == model_->cols - 1; }
+  void corner(int key, bool down, uint32_t now);
+  void open_info(uint32_t now);
+  void close_info();
+  void fill_info();
+  bool draw_info(uint32_t now);
   bool boot(uint32_t now);                    // draws the boot screen, true if there is more to draw
   bool boot_keys(uint32_t now, int step, bool failed, float progress, const std::string& title, const std::string& detail);   // without a strip
   bool tick_keys(uint32_t now, const std::string& title, const std::string& detail);
@@ -169,6 +185,13 @@ class App {
   uint32_t now_ = 0, toast_until_ = 0, last_input_ = 0, offline_since_ = 0;
   unsigned frame_ = 0;                        // thermostat animation
   uint32_t frame_at_ = 0;
+  int corners_ = 0;                           // which of the two are down
+  uint32_t corners_at_ = 0;                   // since when both are, 0 = they aren't
+  bool info_ = false;                         // the info screen is open
+  uint32_t info_at_ = 0;                      // last time it was filled in
+  std::vector<InfoLook> info_tiles_;
+  std::string info_title_, info_detail_;      // for the strip or the Neo's screen
+  uint64_t info_dirty_ = 0;
   bool offline_shown_ = false, asleep_ = false;
   int brightness_ = 70;                       // as set now, may differ from the layout
 };

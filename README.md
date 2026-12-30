@@ -132,7 +132,9 @@ the editor shows the keys of the deck that was connected last.
 
 ### Finding the IP address
 
-- With the board on your computer's COM port, open the installer page, press **Install**, pick the port and choose **Logs & Console**.
+- **On the deck:** hold the **top left and top right keys** together for two seconds. The deck shows its address, Wi-Fi, connection to
+  Home Assistant and firmware version. Any key closes it. This works without Wi-Fi or Home Assistant too.
+- Or, with the board on your computer's COM port, open the installer page, press **Install**, pick the port and choose **Logs & Console**.
   Tap **RST** and look for the line `online at`, followed by the address.
 - Or look for the board in your router's list of devices.
 
@@ -149,6 +151,7 @@ Each deck keeps its own layout, Wi-Fi details and token.
 
 ## Using it
 
+- **Top left and top right keys together, for two seconds:** the deck's address and status. Any key closes it.
 - **Key:** on or off. Hold the key of a dimmable light for its color page.
 - **Dial:** turn to change, push for on or off. Turning a light down stops at 1%, and only a push switches it off.
 - **Hold a light's dial** for about a second to go to its next mode. The strip shows the mode's name for a moment, and the light stays as it is.
@@ -212,7 +215,8 @@ On the installer page, leave **Erase device** unticked to keep your settings.
 
 ## If something is wrong
 
-- **`deck.local` doesn't open, or opens another deck:** use [the board's IP address](#finding-the-ip-address).
+- **`deck.local` doesn't open, or opens another deck:** hold the top left and top right keys for two seconds, then open the address
+  that the deck shows.
 - **Start over with Wi-Fi:** hold the board's **BOOT** button for 5 seconds.
 - **The deck stays dark:** check the bridge and the cable, then look at **Settings**, **Log**.
 - **The board restarts after you unplug the deck:** that's intended. When a deck has been gone for about a minute, the board restarts up to

@@ -11,3 +11,4 @@ g++ -std=gnu++20 -O2 -fPIC -shared -I../core -I"$CJSON" bindings.cpp ../core/*.c
 python3 test_logic.py
 python3 test_models.py
 python3 test_fill.py
+python3 test_info.py

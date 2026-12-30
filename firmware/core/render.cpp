@@ -265,6 +265,37 @@ Jpeg render_message(const Message& t, int cell, const proto::Model& m, uint32_t 
   }
   return c.encode(m);
 }
+Jpeg render_info(const InfoLook& t, const proto::Model& m) {
+  const float u = m.px / 120.f, top = t.caption.empty() ? 6 : 32;
+  Canvas c(m.px, m.px, t.caption.empty() && t.value.empty() ? 0 : 0x12202E);
+  const auto caption = decode(t.caption);
+  float cp = m.px < 90 ? 22 : 20;
+  while (cp > 16 && width(caption, cp) > 114) cp -= 0.5f;
+  line(c, caption, cp * u, 60 * u, 23 * u, 117 * u, 0x9CC9FF);
+  // The largest size at which the words fit. Lines break between words, or else after - / . and :
+  std::vector<std::string> lines;
+  float px = 36;
+  for (;; px -= 1) {
+    const bool last = px <= 18;
+    bool fits = true;
+    lines.clear();
+    for (size_t i = 0; i < t.value.size();) {
+      const size_t end = std::min(t.value.find_first_of(" \n", i), t.value.size());
+      const bool fresh = !i || t.value[i - 1] == '\n';
+      auto w = pieces(t.value.substr(i, end - i), px, 112, last);
+      if (!fresh && w.size() == 1 && width(decode(lines.back() + " " + w[0]), px) <= 112) lines.back() += " " + w[0];
+      else lines.insert(lines.end(), w.begin(), w.end());
+      i = end + 1;
+    }
+    for (auto& l : lines) fits &= width(decode(l), px) <= 112;
+    if (last || (fits && lines.size() * px <= 116 - top)) break;
+  }
+  const size_t room = (118 - top) / px;
+  if (lines.size() > room) { lines.resize(room); lines.back() += "\u2026"; }
+  for (size_t i = 0; i < lines.size(); i++)
+    line(c, decode(lines[i]), px * u, 60 * u, ((top + 118) / 2 + px * (i + 0.8f - lines.size() / 2.f)) * u, 116 * u, t.color);
+  return c.encode(m);
+}
 Jpeg render_bar(const std::string& text, const proto::Model& m) {
   Canvas c(m.bar_w, m.bar_h, 0);
   float px = 30;

@@ -4,6 +4,7 @@
 #include "app.h"
 typedef void (*Cb)(int kind, int a, int b, const uint8_t* d, size_t n);
 static App* app; static Cb cb; static proto::Decoder dec; static const proto::Model* model = &proto::plus();
+static int rssi = -58;
 extern "C" {
 int sim_init(const uint8_t* t, const uint8_t* m, const char* ic, size_t n, Cb c, const char* token) {
   cb = c;
@@ -13,7 +14,8 @@ int sim_init(const uint8_t* t, const uint8_t* m, const char* ic, size_t n, Cb c,
   o.strip = [](int x, int w, Jpeg&& j) { cb(2, x, w, j.data(), j.size()); };
   o.brightness = [](int b) { cb(3, b, 0, nullptr, 0); };
   o.log = [](const std::string& s) { cb(4, 0, 0, (const uint8_t*)s.data(), s.size()); };
-  delete app; app = new App(o); app->set_token(token); app->set_version("1.10.0"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
+  o.details = [] { return Details{"192.168.1.77", "a0:85:e3:0b:7c:14", "Dec 30 2026", "power on", "StreamDeck-Setup", "streamdeck", "http://192.168.4.1", rssi, 273840}; };
+  delete app; app = new App(o); app->set_token(token); app->set_version("1.11.0"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
   return render_init(t, m, ic, n);
 }
 const char* sim_layout(const char* j) { static std::string e; Layout l; e = parse_layout(j, l); if (e.empty()) app->set_layout(l); return e.c_str(); }
@@ -22,6 +24,7 @@ void sim_link(int online, int hotspot, int saved, const char* ssid, const char* 
   app->set_link({!!online, !!hotspot, !!saved, ssid, "192.168.1.5:8123", "http://deck.local  or  http://192.168.1.77", problem});
   app->set_notice(hotspot ? "Join Wi-Fi \"StreamDeck-Setup\", password: streamdeck" : "", hotspot ? "Then open http://192.168.4.1 on that phone or computer" : "");
 }
+void sim_rssi(int r) { rssi = r; }
 void sim_drop() { app->ha_disconnected(); }
 void sim_report(const uint8_t* d, size_t n, uint32_t now) { std::vector<proto::Event> v; dec.feed(d, n, v); for (auto& e : v) app->input(e, now); }
 int sim_tick(uint32_t now) { return app->tick(now); }

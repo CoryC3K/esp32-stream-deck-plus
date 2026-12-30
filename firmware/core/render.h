@@ -31,6 +31,13 @@ struct ClimateLook {
   unsigned frame = 0;              // moves the embers or the snow
 };
 
+// One fact on the info screen: a caption with its value below.
+struct InfoLook {
+  std::string caption, value;
+  uint32_t color = 0xFFFFFF;
+  bool operator==(const InfoLook&) const = default;
+};
+
 // Boot screen: four steps on the upper keys, a wave of light on the lower ones.
 struct BootStep {
   enum State : uint8_t { Waiting, Active, Done, Failed } state = Waiting;
@@ -43,6 +50,7 @@ bool render_init(const uint8_t* text_ttf, const uint8_t* icon_ttf, const char* i
 Jpeg render_key(const KeyLook&, const proto::Model&);
 Jpeg render_dial(const DialLook&);                  // 200x100
 Jpeg render_climate(const ClimateLook&);            // 200x100
+Jpeg render_info(const InfoLook&, const proto::Model&);
 Jpeg render_boot_step(const BootStep&, unsigned frame, const proto::Model&);
 // One wave runs through `count` keys. progress is 0 to 1.
 Jpeg render_boot_wave(int key, int count, float progress, bool failed, unsigned frame, const proto::Model&);

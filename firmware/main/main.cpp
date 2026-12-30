@@ -234,6 +234,9 @@ extern "C" void app_main() {
   out.strip = [](int x, int w, Jpeg&& j) { deck_usb_strip(app->model(), x, w, std::move(j)); };
   out.brightness = deck_usb_brightness;
   out.log = [](const std::string& s) { ESP_LOGW("deck", "%s", s.c_str()); };
+  out.details = [] {
+    return Details{net_ip(), net_mac(), esp_app_get_description()->date, restart_reason(), SETUP_SSID, SETUP_PASS, "http://192.168.4.1", net_rssi(), (uint32_t)(esp_timer_get_time() / 1000000)};
+  };
   app = new App(out);
   app->set_version(esp_app_get_description()->version);
   if (const auto* m = proto::find_model(atoi(store_get("model").c_str()))) {

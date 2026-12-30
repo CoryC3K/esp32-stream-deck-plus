@@ -10,6 +10,7 @@ void net_start(const std::string& ssid, const std::string& pass);
 bool net_online();
 bool net_setup_mode();          // the setup hotspot is on
 std::string net_ip();
+std::string net_mac();
 std::string net_problem();      // why Wi-Fi does not connect, in words, "" = nothing known
 int net_rssi();
 void net_power_save_early(bool on);   // before net_start

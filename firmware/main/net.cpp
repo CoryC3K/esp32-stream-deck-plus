@@ -9,6 +9,7 @@
 #include <esp_event.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_netif.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
@@ -33,6 +34,14 @@ std::string net_ip() {
   char b[16];
   uint32_t a = ip;
   snprintf(b, sizeof b, IPSTR, (int)(a & 255), (int)(a >> 8 & 255), (int)(a >> 16 & 255), (int)(a >> 24));
+  return b;
+}
+
+std::string net_mac() {
+  uint8_t m[6] = {};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  char b[20];
+  snprintf(b, sizeof b, MACSTR, MAC2STR(m));
   return b;
 }
 
