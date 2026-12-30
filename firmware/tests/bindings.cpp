@@ -13,7 +13,7 @@ int sim_init(const uint8_t* t, const uint8_t* m, const char* ic, size_t n, Cb c,
   o.strip = [](int x, int w, Jpeg&& j) { cb(2, x, w, j.data(), j.size()); };
   o.brightness = [](int b) { cb(3, b, 0, nullptr, 0); };
   o.log = [](const std::string& s) { cb(4, 0, 0, (const uint8_t*)s.data(), s.size()); };
-  delete app; app = new App(o); app->set_token(token); app->set_version("1.9.0"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
+  delete app; app = new App(o); app->set_token(token); app->set_version("1.10.0"); if (model != &proto::plus()) app->deck_attached(*model); dec.reset(*model);
   return render_init(t, m, ic, n);
 }
 const char* sim_layout(const char* j) { static std::string e; Layout l; e = parse_layout(j, l); if (e.empty()) app->set_layout(l); return e.c_str(); }

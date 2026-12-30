@@ -15,3 +15,4 @@ int net_rssi();
 void net_power_save_early(bool on);   // before net_start
 void net_power_save(bool on);
 std::string net_scan();         // JSON array of names
+std::string net_find_ha();      // JSON array of {"name", "host"}, takes a few seconds

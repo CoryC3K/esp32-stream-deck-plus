@@ -110,7 +110,8 @@ Leave the deck unplugged until step 6.
     - Create PAT with custom name for this particular ESP32
    The editor can only list your devices with a token from an administrator account.
 4. **Home Assistant.** Back on your normal network, open `http://deck.local`
-   (or [the board's IP address](#finding-the-ip-address)). Enter Home Assistant's **IP address** (not 'homeassistant.local')
+   (or [the board's IP address](#finding-the-ip-address)). The page looks for Home Assistant on your network and fills in its address.
+   If it finds nothing, enter Home Assistant's **IP address** (not 'homeassistant.local'). Paste the token and press **Connect**.
 5. **Solder** the USB-OTG pads, with everything unplugged, and check them with the multimeter. See [above](#before-you-solder-read-this).
 6. **Connect.** Plug the deck into the USB port, then power the COM port. The keys light up within a few seconds.
 

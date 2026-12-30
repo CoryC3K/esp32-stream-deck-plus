@@ -110,6 +110,14 @@ async function wifiSetup(){
 }
 function haForm(){
   const host=el("input",{value:S.ha_host||"",placeholder:"192.168.1.50:8123",autocapitalize:"off",autocomplete:"off"}),tok=el("textarea",{rows:3,placeholder:S.has_token?"Saved. Leave empty to keep it.":""});
+  const found=el("p",{className:"hint",role:"status"}),picks=el("div",{className:"row"}),again=el("button",{},"Search the network");
+  const find=async()=>{again.disabled=true;picks.replaceChildren();found.textContent="Looking for Home Assistant on your network…";
+    let l=[];try{l=await(await api("find")).json()}catch{}
+    again.disabled=false;
+    if(!l.length)found.textContent="Didn't find Home Assistant. Enter its IP address, for example 192.168.1.50.";
+    else if(l.length===1&&[l[0].host,""].includes(host.value.trim())){host.value=l[0].host;found.textContent='Found "'+l[0].name+'".'}
+    else{found.textContent=l.length>1?"Found more than one. Pick yours:":"Found:";picks.append(...l.map(h=>el("button",{onclick:()=>host.value=h.host},h.name+" · "+h.host)))}};
+  again.onclick=find;if(!S.ha_host)find();
   const go=el("button",{className:"main"},"Connect");
   go.onclick=async()=>{go.disabled=true;try{
     await api("ha",{method:"POST",body:JSON.stringify({host:host.value.trim(),token:tok.value.trim()})});
@@ -117,8 +125,8 @@ function haForm(){
     if(S.app?.ha==="ready"){say("Connected to Home Assistant.");await loadEnts();for(let i=0;i<20&&S.filling;i++){await new Promise(r=>setTimeout(r,1000));await poll()}view="deck";show()}
     else say(S.app?.ha==="bad_token"?"Home Assistant rejected that token.":"No answer from that address yet. Check it, and use the IP address rather than a name.",1)}
     catch(e){say(e.message,1)}go.disabled=false};
-  return el("div",{className:"panel"},el("h2",{},"Home Assistant"),el("label",{},"Address",host),el("label",{},"Long-lived access token",tok),
-    el("p",{className:"hint"},"Make a token in Home Assistant: your profile (bottom left), Security, Long-lived access tokens. The deck keeps it and never shows it again."),el("div",{className:"row"},go));
+  return el("div",{className:"panel"},el("h2",{},"Home Assistant"),el("label",{},"Address",host),found,picks,el("label",{},"Long-lived access token",tok),
+    el("p",{className:"hint"},"Make a token in Home Assistant: your profile (bottom left), Security, Long-lived access tokens. The deck keeps it and never shows it again."),el("div",{className:"row"},go,again));
 }
 
 // ---- the deck picture
