@@ -184,18 +184,21 @@ Jpeg render_key(const KeyLook& k, const proto::Model& m) {
   while (px > least && widest() > room_w) { px -= u; lines = wrap(k.label, px, room_w); }
   const bool icon = !k.icon.empty(), has_value = !k.value.empty(), label = !k.label.empty();
   const float lh = px * 0.95f, block = lh * lines.size();
+  // The deck leans back, and the rim hides the lowest edge of a key from above. So labels, and what is above them, sit a bit high.
+  const float bottom = 107 * u, lift = 6 * u;
   float base;
   if (icon || has_value) {
-    base = 113 * u - block + lh * 0.8f;
-    float room = label ? 113 * u - block : 120 * u;      // space above the label
+    base = bottom - block + lh * 0.8f;
+    const float room = label ? bottom + lift - block : 120 * u;      // space above the label, before it was raised
+    const float mid = label ? room / 2 - lift : room / 2;
     if (has_value) {
       float vp = 34 * u;
       auto v = decode(k.value);
       while (vp > 18 * u && width(v, vp) > room_w) vp -= 2 * u;
-      line(c, v, vp, 60 * u, room / 2 + vp * 0.3f, room_w, k.icon_fg);
+      line(c, v, vp, 60 * u, mid + vp * 0.3f, room_w, k.icon_fg);
     } else if (int cp = icon_codepoint(k.icon)) {
       float size = std::min(room - 8 * u, 76.f * u), s = stbtt_ScaleForPixelHeight(&icon_font, size);
-      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60 * u, room / 2 + 2 * u, k.icon_fg);
+      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60 * u, mid + 2 * u, k.icon_fg);
     }
   } else {
     base = 60 * u - block / 2 + lh * 0.8f;
@@ -263,6 +266,37 @@ Jpeg render_message(const Message& t, int cell, const proto::Model& m, uint32_t 
     for (size_t i = 0; i < l.size(); i++)
       line(c, decode(l[i]), px, 60 * u, 60 * u + px * (i + 0.8f - l.size() / 2.f), 116 * u, t.cells[cell].title ? 0xFFFFFF : 0xFFC45C);
   }
+  return c.encode(m);
+}
+Jpeg render_info(const InfoLook& t, const proto::Model& m) {
+  const float u = m.px / 120.f, top = t.caption.empty() ? 6 : 32;
+  Canvas c(m.px, m.px, t.caption.empty() && t.value.empty() ? 0 : 0x12202E);
+  const auto caption = decode(t.caption);
+  float cp = m.px < 90 ? 22 : 20;
+  while (cp > 16 && width(caption, cp) > 114) cp -= 0.5f;
+  line(c, caption, cp * u, 60 * u, 23 * u, 117 * u, 0x9CC9FF);
+  // The largest size at which the words fit. Lines break between words, or else after - / . and :
+  std::vector<std::string> lines;
+  float px = 36;
+  for (;; px -= 1) {
+    const bool last = px <= 18;
+    bool fits = true;
+    lines.clear();
+    for (size_t i = 0; i < t.value.size();) {
+      const size_t end = std::min(t.value.find_first_of(" \n", i), t.value.size());
+      const bool fresh = !i || t.value[i - 1] == '\n';
+      auto w = pieces(t.value.substr(i, end - i), px, 112, last);
+      if (!fresh && w.size() == 1 && width(decode(lines.back() + " " + w[0]), px) <= 112) lines.back() += " " + w[0];
+      else lines.insert(lines.end(), w.begin(), w.end());
+      i = end + 1;
+    }
+    for (auto& l : lines) fits &= width(decode(l), px) <= 112;
+    if (last || (fits && lines.size() * px <= 116 - top)) break;
+  }
+  const size_t room = (118 - top) / px;
+  if (lines.size() > room) { lines.resize(room); lines.back() += "\u2026"; }
+  for (size_t i = 0; i < lines.size(); i++)
+    line(c, decode(lines[i]), px * u, 60 * u, ((top + 118) / 2 + px * (i + 0.8f - lines.size() / 2.f)) * u, 116 * u, t.color);
   return c.encode(m);
 }
 Jpeg render_bar(const std::string& text, const proto::Model& m) {

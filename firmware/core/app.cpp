@@ -6,6 +6,7 @@
 #include <tuple>
 
 static constexpr uint32_t HOLD_MS = 700, SEND_EVERY = 100, ANSWER = 1000, SETTLE = 450, KEEP = 2000, KEEP_LIGHT = 8000, KEEP_CLIMATE = 20000, SETTLE_CLIMATE = 800, FRAME = 250, OFFLINE_GRACE = 4000;
+static constexpr uint32_t INFO_HOLD = 2000, INFO_EVERY = 2000;
 static constexpr int COLOR_STEP = 5;          // of 255, per click
 static constexpr uint32_t NAME_MS = 1500;     // how long a dial shows the name of its new mode
 static constexpr int TEMP_STEP = 50;          // kelvin per step
@@ -63,7 +64,9 @@ App::App(Out o) : out_(std::move(o)), show_({
 
 void App::set_layout(Layout l) {
   const std::string old = layout_.pages.empty() ? "" : layout_.pages[page_].id;
+  const auto names = page_names();
   layout_ = std::move(l);
+  if (page_names() != names) pages_rev_++;
   home_ = {};
   home_.type = Key::Page;
   home_.page = layout_.pages[0].id;
@@ -79,13 +82,15 @@ void App::set_layout(Layout l) {
   temps_.clear();
   show_.stop();
   brightness_ = layout_.brightness;
-  asleep_ = false;
+  asleep_ = switched_off_ = false;
   last_input_ = now_;
   out_.brightness(brightness_);
   if (ha_ == Ha::Ready) subscribe();
   redraw();
 }
 void App::deck_attached(const proto::Model& m) {
+  corners_ = corners_at_ = 0;
+  info_ = false;
   if (&m != model_) {
     model_ = &m;
     overlay_.clear();                        // it was laid out for the other deck
@@ -93,7 +98,7 @@ void App::deck_attached(const proto::Model& m) {
   }
   for (auto& p : press_) p = {};
   for (auto& p : dial_press_) p = {};
-  out_.brightness(asleep_ ? layout_.idle_brightness : brightness_);
+  out_.brightness(asleep_ ? sleep_level() : brightness_);
   redraw();
 }
 void App::redraw() {
@@ -456,7 +461,7 @@ void App::start_show(bool storm) {
 // ---------------------------------------------------------------- input
 
 void App::wake() {
-  asleep_ = false;
+  asleep_ = switched_off_ = false;
   out_.brightness(brightness_);
 }
 const Key& App::key_at(int i) const {
@@ -524,12 +529,19 @@ void App::input(const proto::Event& e, uint32_t now) {
   now_ = now;
   last_input_ = now;
   if (layout_.pages.empty() || (e.type <= E::KeyUp && e.index >= model_->keys())) return;
+  if (e.type <= E::KeyUp && is_corner(e.index)) corner(e.index, e.type == E::KeyDown, now);
   if (asleep_) {
-    const bool dark = layout_.idle_brightness == 0;
+    const bool was_dark = dark();
     wake();
-    if (dark) return;                        // the first touch only lights the deck
+    if (was_dark) return;                        // the first touch only lights the deck
   }
   if (e.type == E::KeyDown) last_key_ = e.index;
+  if (info_) {                               // anything closes it, and does nothing else
+    if (e.type != E::KeyUp && e.type != E::DialUp) close_info();
+    if (e.type == E::KeyDown) press_[e.index] = {true, true, now, view_};
+    else if (e.type == E::KeyUp) press_[e.index] = {};
+    return;
+  }
   if (!banner_.empty()) {                    // a message covers the keys
     if (e.type == E::KeyDown) press_[e.index] = {true, true, now, view_};
     else if (e.type == E::KeyUp) press_[e.index] = {};
@@ -552,17 +564,22 @@ void App::input(const proto::Event& e, uint32_t now) {
       p = {true, false, now, view_};
       if (show_page()) {
         const Shows& s = layout_.shows;
-        if (e.index == s.hold) {             // acts when released, as it may become part of a combination
+        if (e.index == s.hold && !corners_at_) {   // acts when released, as it may become part of a combination
           p.on_release = true;
           break;
         }
         if ((e.index == s.colors || e.index == s.storm) && press_[s.hold].down && press_[s.hold].view == view_) {
           p.done = press_[s.hold].done = true;
+          corners_at_ = 0;
           start_show(e.index == s.storm);
           break;
         }
       }
-      if (!wants_hold(key_at(e.index))) {
+      if (corners_at_ && is_corner(e.index)) {
+        p.done = true;                       // the second one of the two
+      } else if (!wants_hold(key_at(e.index))) {
+        // A corner key waits until it is released, as the other corner may follow.
+        if (is_corner(e.index)) { p.corner = true; break; }
         p.done = true;
         p.again = now + REPEAT_AFTER;
         press(e.index, false, now);
@@ -571,7 +588,7 @@ void App::input(const proto::Event& e, uint32_t now) {
     }
     case E::KeyUp: {
       Press& p = press_[e.index];
-      if (p.down && !p.done && p.view == view_) press(e.index, now - p.at >= HOLD_MS, now);
+      if (p.down && !p.done && p.view == view_) press(e.index, !p.corner && now - p.at >= HOLD_MS, now);
       p = {};
       break;
     }
@@ -637,11 +654,37 @@ void App::turn_hue(const std::string& id, int hue, uint32_t now) {
   hues_[id] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
   entity_changed(id);
 }
+void App::set_screen(bool on) {
+  if (on == screen_on()) return;
+  if (on) {
+    last_input_ = now_;                      // or it could go dark again right away
+    wake();
+  } else {
+    asleep_ = switched_off_ = true;
+    out_.brightness(0);
+  }
+}
+std::vector<std::string> App::page_names() const {
+  std::vector<std::string> all;
+  for (const Page& p : layout_.pages) {
+    const std::string name = p.name.empty() ? p.id : p.name;
+    std::string s = name;
+    for (int n = 2; std::find(all.begin(), all.end(), s) != all.end(); n++) s = name + " (" + std::to_string(n) + ")";
+    all.push_back(s);
+  }
+  return all;
+}
+void App::set_page(int i) {
+  if (i >= 0 && i < (int)layout_.pages.size() && ((size_t)i != page_ || !overlay_.empty())) open_page(i);
+}
+void App::set_brightness(int percent) {
+  brightness_ = std::clamp(percent, 5, 100);
+  if (!asleep_) out_.brightness(brightness_);
+  entity_changed(DECK_BRIGHTNESS);
+}
 void App::turn(const Dial& d, int clicks, uint32_t now, bool snap) {
   if (d.entity == DECK_BRIGHTNESS) {
-    brightness_ = std::clamp(brightness_ + clicks * d.step, 5, 100);
-    out_.brightness(brightness_);
-    entity_changed(d.entity);
+    set_brightness(brightness_ + clicks * d.step);
     return;
   }
   if (!usable(find(d.entity)) || ha_ != Ha::Ready) return;
@@ -1016,6 +1059,7 @@ ClimateLook App::climate_look(const Dial& d) {
 bool App::tick(uint32_t now) {
   now_ = now;
   if (layout_.pages.empty()) return false;
+  if (corners_at_ && now - corners_at_ >= INFO_HOLD) open_info(now);
   for (int i = 0; i < model_->keys(); i++) {
     Press& p = press_[i];
     if (p.down && p.done && p.again && p.view == view_ && banner_.empty() && !show_.running() && key_at(i).type == Key::Adjust && !key_at(i).hold && (int32_t)(now - p.again) >= 0) {
@@ -1025,7 +1069,8 @@ bool App::tick(uint32_t now) {
     }
     if (p.down && !p.done && !p.on_release && now - p.at >= HOLD_MS) {
       p.done = true;
-      if (p.view == view_) press(i, true, now);
+      if (p.corner) p.again = now + REPEAT;
+      if (p.view == view_) press(i, !p.corner, now);
     }
   }
   for (int i = 0; i < 4; i++) {
@@ -1104,6 +1149,7 @@ bool App::tick(uint32_t now) {
     for (int i = 0; i < model_->keys(); i++) if (key_at(i).type == Key::Adjust) dirty_ |= 1ull << i;
   }
 
+  if (info_) return draw_info(now);
   if (booting_) {
     if (ha_ != Ha::Ready || (sub_ && !got_states_)) return boot(now);
     booting_ = false;
@@ -1111,7 +1157,7 @@ bool App::tick(uint32_t now) {
   }
 
   // Not while dark, and not when saving power.
-  if (now - frame_at_ >= FRAME && !layout_.wifi_save && !(asleep_ && !layout_.idle_brightness)) {
+  if (now - frame_at_ >= FRAME && !layout_.wifi_save && !dark()) {
     frame_at_ = now;
     frame_++;
     for (int i = 0; i < 4; i++) if (running(page().dials[i])) dirty_ |= DIAL0 << i;
@@ -1180,6 +1226,109 @@ bool App::tick_keys(uint32_t now, const std::string& title, const std::string& d
   return false;
 }
 
+// ---------------------------------------------------------------- info screen
+
+void App::corner(int key, bool down, uint32_t now) {
+  const int bit = key ? 2 : 1;
+  corners_ = down ? corners_ | bit : corners_ & ~bit;
+  corners_at_ = 0;
+  if (corners_ != 3) return;
+  corners_at_ = now | 1;
+  for (int k : {0, model_->cols - 1}) {      // neither does what it normally does
+    press_[k].done = true;
+    press_[k].again = 0;
+  }
+}
+void App::open_info(uint32_t now) {
+  corners_at_ = 0;
+  if (info_) return;
+  info_ = true;
+  info_tiles_.clear();
+  info_title_.clear();
+  fill_info();
+  info_at_ = now;
+}
+void App::close_info() {
+  info_ = false;
+  redraw();
+}
+void App::fill_info() {
+  static constexpr uint32_t GOOD = 0x8FDC9A, WARN = 0xFFC45C, BAD = 0xFF8A78, PLAIN = 0xFFFFFF;
+  const Details d = out_.details ? out_.details() : Details();
+  const bool keys_only = !model_->dials;
+  std::vector<InfoLook> t;                   // most important first, as small decks don't have room for all
+  const std::string problem = link_.problem.empty() ? "Not connected" : link_.problem;
+  std::string title, detail = "Press any key to close";
+  if (link_.online) {
+    title = "http://" + d.ip;
+    detail = "or http://deck.local   \u00b7   " + detail;
+    if (keys_only) t.push_back({"Address", d.ip, WARN});
+    t.push_back({"Wi-Fi", link_.ssid.empty() ? "Connected" : link_.ssid, GOOD});
+  } else if (link_.hotspot) {
+    title = "Join Wi-Fi \"" + d.hotspot + "\", password: " + d.password;
+    detail = "Then open " + d.setup_url + "   \u00b7   " + detail;
+    if (keys_only) {
+      t.push_back({"Join Wi-Fi", d.hotspot, WARN});
+      t.push_back({"Password", d.password, WARN});
+      t.push_back({"Then open", d.setup_url.substr(d.setup_url.find("//") + 2), WARN});
+    }
+    if (!link_.ssid.empty()) t.push_back({"Can't join", link_.ssid, BAD});
+  } else {
+    title = problem;
+    detail = (link_.ssid.empty() ? "" : "Trying \"" + link_.ssid + "\"   \u00b7   ") + detail;
+    if (keys_only) t.push_back({"Address", "None, no Wi-Fi", BAD});
+    t.push_back({"Can't join", link_.ssid.empty() ? "No Wi-Fi saved" : link_.ssid, BAD});
+    if (keys_only) t.push_back({"Problem", problem, BAD});
+  }
+  t.push_back({"Home Assist.", !link_.ha_saved ? "Not set up" : ha_ == Ha::Ready ? "Connected" : ha_ == Ha::BadToken ? "Token rejected" : "Not connected",
+               !link_.ha_saved ? WARN : ha_ == Ha::Ready ? GOOD : BAD});
+  t.push_back({"Firmware", version_.empty() ? "?" : version_, PLAIN});
+  if (link_.online && d.rssi) {
+    const char* word = d.rssi >= -60 ? "Strong" : d.rssi >= -70 ? "Good" : d.rssi >= -80 ? "Weak" : "Very weak";
+    t.push_back({"Wi-Fi signal", std::string(word) + "\n" + std::to_string(d.rssi) + " dBm", d.rssi >= -70 ? GOOD : d.rssi >= -80 ? WARN : BAD});
+  }
+  if (link_.ha_saved) t.push_back({"HA address", link_.ha_host, PLAIN});
+  if (!d.mac.empty()) t.push_back({"MAC", d.mac.substr(0, 9) + "\n" + d.mac.substr(9), PLAIN});
+  const uint32_t min = d.uptime / 60, hours = min / 60;
+  t.push_back({"Running for", hours >= 24 ? std::to_string(hours / 24) + " d " + std::to_string(hours % 24) + " h"
+                            : hours ? std::to_string(hours) + " h " + std::to_string(min % 60) + " min" : std::to_string(min) + " min", PLAIN});
+  if (!d.restart.empty()) t.push_back({"Last start", d.restart, PLAIN});
+  if (keys_only) {
+    if (!d.built.empty()) t.push_back({"Built", d.built, PLAIN});
+    if (link_.online) t.push_back({"Name", "deck.local", PLAIN});
+    std::string name = model_->name;
+    t.push_back({"Model", name.rfind("Stream Deck ", 0) == 0 ? name.substr(12) : name, PLAIN});
+  }
+  const size_t n = model_->keys(), room = n - keys_only;
+  if (t.size() > room) t.resize(room);
+  t.resize(n);
+  if (keys_only) t[n - 1] = {"", "Press any key to close", 0x9CC9FF};
+
+  info_tiles_.resize(n, {"-", "-", 0});
+  for (size_t i = 0; i < n; i++)
+    if (!(t[i] == info_tiles_[i])) info_dirty_ |= 1ull << i;
+  if (title != info_title_ || detail != info_detail_) info_dirty_ |= STRIP;
+  info_tiles_ = std::move(t);
+  info_title_ = title;
+  info_detail_ = detail;
+}
+bool App::draw_info(uint32_t now) {
+  if (now - info_at_ >= INFO_EVERY) { info_at_ = now; fill_info(); }
+  if (info_dirty_ & STRIP) {
+    info_dirty_ &= ~STRIP;
+    if (model_->dials) out_.strip(0, 800, render_notice(info_title_, info_detail_));
+    else if (model_->bar_w) out_.strip(0, model_->bar_w, render_bar(info_tiles_[link_.online || !link_.hotspot ? 0 : 2].value, *model_));
+    return info_dirty_;
+  }
+  for (int i = 0; i < model_->keys(); i++)
+    if (info_dirty_ >> i & 1) {
+      info_dirty_ &= ~(1ull << i);
+      out_.key(i, render_info(info_tiles_[i], *model_));
+      return info_dirty_;
+    }
+  return false;
+}
+
 static BootStep boot_step(int i, int step, bool failed, const std::string& version) {
   const std::string names[] = {version.empty() ? "Deck" : "Deck " + version, "Wi-Fi", "Home Assistant", "Lights"};
   static constexpr const char* icons[] = {"view-grid", "wifi", "home-assistant", "lightbulb-group"};
@@ -1221,7 +1370,7 @@ bool App::boot(uint32_t now) {
   if (now - boot_at_ >= TICK) {
     boot_at_ = now;
     boot_frame_++;
-    if (!(asleep_ && !layout_.idle_brightness) && !failed) dirty_ |= 0xF0 | 1 << step;
+    if (!dark() && !failed) dirty_ |= 0xF0 | 1 << step;
   }
   const std::string shown = title + "\n" + detail + "\n" + std::to_string(step) + (failed ? "!" : "");
   if (shown != boot_shown_) {
@@ -1263,7 +1412,7 @@ bool App::boot_keys(uint32_t now, int step, bool failed, float progress, const s
   if (now - boot_at_ >= pace) {
     boot_at_ = now;
     boot_frame_++;
-    if (!(asleep_ && !layout_.idle_brightness) && !failed) {
+    if (!dark() && !failed) {
       if (steps) dirty_ |= 1ull << step;
       if (!read && !model_->bmp()) dirty_ |= all_keys() >> wave << wave;
     }

@@ -19,8 +19,11 @@ print('packets ok')
 # --- descriptors: normal, oversized, junk
 def cfg(i,o,cls=3): 
     b=bytes([9,4,0,0,2,cls,0,0,0, 9,0x21,0x11,1,0,1,0x22,0,1, 7,5,0x81,3,i&255,i>>8,1, 7,5,2,3,o&255,o>>8,1]); return bytes([9,2,(len(b)+9),0,1,1,0,0x80,250])+b
-def pipes(b): a=(C.c_uint8*len(b)).from_buffer_copy(b); r=(C.c_int*5)(); return lib.sim_pipes(a,len(b),r),list(r),bytes(a)
+def pipes(b,first=0): a=(C.c_uint8*len(b)).from_buffer_copy(b); r=(C.c_int*5)(); return lib.sim_pipes(a,len(b),r,first),list(r),bytes(a)
 assert pipes(cfg(64,64))[:2]==(1,[0,0x81,2,64,64]); assert pipes(cfg(512,1024))[:2]==(1,[0,0x81,2,512,64]); assert pipes(cfg(512,1024))[2][-3:-1]==b'\x40\0'
+# As sent by a real first Stream Deck: it wants its 512-byte packets, the other direction is cut to 64.
+first=bytes.fromhex('09022900010100e0c8 0904000002030000 00 092111010001220b01 07058103000201 07050203000201')
+assert pipes(first,1)[:2]==(1,[0,0x81,2,64,512]); assert pipes(first)[:2]==(1,[0,0x81,2,512,64])
 assert not pipes(cfg(64,64,8))[0]; assert not pipes(cfg(64,64)[:20])[0]; assert not pipes(b'\0\0')[0]
 print('descriptors ok')
 # --- offline logic

@@ -51,6 +51,8 @@ size_t brightness(const Model& m, uint8_t* out32, int percent);     // feature r
 // The host can only send 64-byte interrupt packets at full speed, but many Stream Decks keep
 // advertising their high-speed sizes. Fixes the host's copy of the config descriptor.
 // (Method from Joe Angell's DeckKit, MIT.)
+// The first Stream Deck is the other way around: it does take the 512-byte packets it asks for, and only
+// shows pictures that come that way. Found by Retsamel on a real one.
 struct Pipes { uint8_t iface = 0, in = 0, out = 0; uint16_t in_mps = 0, out_mps = 0; };
-bool find_pipes(uint8_t* config, size_t len, Pipes& p);
+bool find_pipes(uint8_t* config, size_t len, Pipes& p, bool first = false);
 }  // namespace proto

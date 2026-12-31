@@ -144,7 +144,7 @@ size_t brightness(const Model& m, uint8_t* o, int pct) {
   return 17;
 }
 
-bool find_pipes(uint8_t* p, size_t left, Pipes& r) {
+bool find_pipes(uint8_t* p, size_t left, Pipes& r, bool first) {
   bool hid = false;
   r = {};
   while (left >= 2 && p[0] >= 2 && p[0] <= left) {
@@ -154,11 +154,10 @@ bool find_pipes(uint8_t* p, size_t left, Pipes& r) {
       if (hid) { r = {}; r.iface = p[2]; }
     } else if (hid && p[1] == 5 && p[0] >= 7 && (p[3] & 3) == 3) {  // interrupt endpoint
       uint16_t mps = (p[4] | p[5] << 8) & 0x7FF;
-      if (p[2] & 0x80) { r.in = p[2]; r.in_mps = mps; }
-      else {
-        if (mps > 64) { p[4] = 64; p[5] = 0; mps = 64; }
-        r.out = p[2]; r.out_mps = mps;
-      }
+      const bool in = p[2] & 0x80;
+      if (mps > 64 && in == first) { p[4] = 64; p[5] = 0; mps = 64; }
+      if (in) { r.in = p[2]; r.in_mps = mps; }
+      else { r.out = p[2]; r.out_mps = mps; }
     }
     left -= p[0];
     p += p[0];

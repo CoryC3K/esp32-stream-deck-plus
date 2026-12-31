@@ -17,6 +17,7 @@
 #include "app.h"
 #include "deck_usb.h"
 #include "ha.h"
+#include "native_server.h"
 #include "net.h"
 #include "store.h"
 #include "web.h"
@@ -27,12 +28,13 @@ extern const char icons_start[] asm("_binary_icons_txt_start"), icons_end[] asm(
 extern const char default_layout[] asm("_binary_default_layout_json_start");
 
 struct Msg {
-  enum { HaText, HaDrop, Input, Attached, NewLayout, NewHa } type;
+  enum { HaText, HaDrop, Input, Attached, NewLayout, NewHa, Brightness, Screen, Page } type;
   std::string text = {};
   proto::Event ev = {proto::Event::KeyUp};
   std::unique_ptr<Layout> layout = {};
   const proto::Model* model = nullptr;   // Attached
   int connection = 0;                // HaText, HaDrop: which one it came from
+  int value = 0;                     // Brightness: percent, Screen: 1 = on, Page: index
 };
 static QueueHandle_t queue;
 static std::mutex app_mtx;           // the app belongs to app_task; the web page only reads its status
@@ -156,6 +158,9 @@ static void app_task(void*) {
           net_power_save(m->layout->wifi_save);
           app->set_layout(std::move(*m->layout));
           break;
+        case Msg::Brightness: app->set_brightness(m->value); break;
+        case Msg::Screen: app->set_screen(m->value); break;
+        case Msg::Page: app->set_page(m->value); break;
         case Msg::NewHa:
           ha_stop();
           app->ha_restart();
@@ -190,10 +195,10 @@ static void app_task(void*) {
 }
 
 // Nothing here should take more than a few seconds. A slow network can add up to about half a minute.
-static constexpr uint32_t STUCK_MS = 90000;
+static constexpr uint32_t STUCK_MS = 90000, USB_STUCK_MS = 30000;
 static void check_alive() {
   const uint32_t app_at = app_beat, usb_at = deck_usb_beat(), now = ms();   // the clock last
-  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > STUCK_MS ? "USB" : nullptr;
+  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > USB_STUCK_MS ? "USB" : nullptr;
   if (!who) return;
   ESP_LOGE(TAG, "the %s task is stuck, restarting the board", who);
   vTaskDelay(pdMS_TO_TICKS(100));
@@ -234,6 +239,9 @@ extern "C" void app_main() {
   out.strip = [](int x, int w, Jpeg&& j) { deck_usb_strip(app->model(), x, w, std::move(j)); };
   out.brightness = deck_usb_brightness;
   out.log = [](const std::string& s) { ESP_LOGW("deck", "%s", s.c_str()); };
+  out.details = [] {
+    return Details{net_ip(), net_mac(), esp_app_get_description()->date, restart_reason(), SETUP_SSID, SETUP_PASS, "http://192.168.4.1", net_rssi(), (uint32_t)(esp_timer_get_time() / 1000000)};
+  };
   app = new App(out);
   app->set_version(esp_app_get_description()->version);
   if (const auto* m = proto::find_model(atoi(store_get("model").c_str()))) {
@@ -294,5 +302,44 @@ extern "C" void app_main() {
     return WebHooks::Info{layout_rev, !store_get("filled").empty(), fill != NoFill && app->ha() == App::Ha::Ready};
   };
   web_start(std::move(w));
+
+  static uint32_t started_at;        // in seconds since 1970. Only the native task uses it.
+  NativeServer n;
+  n.info = [] {
+    std::string mac = net_mac();
+    for (char& c : mac) c = toupper(c);
+    std::lock_guard g(app_mtx);
+    return NativeApi::Info{net_name(), mac, esp_app_get_description()->version, std::string((*deck).name) + " on an ESP32-S3",
+                           app->page_names(), app->pages_rev()};
+  };
+  n.state = [] {
+    static int rssi;                 // only this one task gets here
+    static uint32_t rssi_at;
+    if (!rssi_at || ms() - rssi_at > 10000) { rssi = net_rssi(); rssi_at = ms() | 1; }
+    const DeckInfo d = deck_usb_info();
+    NativeApi::State s;
+    s.deck = d.attached;
+    s.usb_errors = d.errors;
+    s.rssi = rssi;
+    s.started = started_at;
+    std::lock_guard g(app_mtx);
+    s.brightness = app->brightness();
+    s.screen = app->screen_on();
+    s.page = app->page_index();
+    s.pages_rev = app->pages_rev();
+    return s;
+  };
+  static auto tell = [](decltype(Msg::type) t, int value) { Msg* m = new Msg{t}; m->value = value; post(m); };
+  n.hooks.brightness = [](int percent) { tell(Msg::Brightness, percent); };
+  n.hooks.screen = [](bool on) { tell(Msg::Screen, on); };
+  n.hooks.page = [](int index) { tell(Msg::Page, index); };
+  n.hooks.clock = [](uint32_t now) { if (!started_at) started_at = now - ms() / 1000; };
+  n.hooks.restart = [] {
+    if (web_updating()) return;
+    ESP_LOGW(TAG, "restart asked for in Home Assistant");
+    vTaskDelay(pdMS_TO_TICKS(300));
+    esp_restart();
+  };
+  native_start(std::move(n));
   ESP_LOGI(TAG, "ready");
 }

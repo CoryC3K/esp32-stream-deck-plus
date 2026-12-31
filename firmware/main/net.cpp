@@ -9,6 +9,7 @@
 #include <esp_event.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <esp_netif.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
@@ -16,6 +17,8 @@
 #include <freertos/task.h>
 #include <lwip/sockets.h>
 #include <mdns.h>
+#include "native.h"
+#include <esp_app_desc.h>
 #if CONFIG_DECK_EMULATED_ETHERNET
 #include <esp_eth.h>
 #include <esp_eth_mac_openeth.h>
@@ -36,6 +39,14 @@ std::string net_ip() {
   return b;
 }
 
+std::string net_mac() {
+  uint8_t m[6] = {};
+  esp_read_mac(m, ESP_MAC_WIFI_STA);
+  char b[20];
+  snprintf(b, sizeof b, MACSTR, MAC2STR(m));
+  return b;
+}
+
 static std::atomic<int> trouble{0};   // last disconnect reason, -1 = joined but no address yet
 static void got_ip(void*, esp_event_base_t, int32_t, void* d) {
   ip = ((ip_event_got_ip_t*)d)->ip_info.ip.addr;
@@ -43,11 +54,22 @@ static void got_ip(void*, esp_event_base_t, int32_t, void* d) {
   trouble = 0;
   ESP_LOGI(TAG, "online at %s", net_ip().c_str());
 }
+static std::string bare_mac() {
+  std::string m = net_mac();
+  m.erase(std::remove(m.begin(), m.end(), ':'), m.end());
+  return m;
+}
+std::string net_name() { return "stream-deck-" + bare_mac().substr(6); }
 static void start_mdns() {
   ESP_ERROR_CHECK(mdns_init());
   mdns_hostname_set(HOSTNAME);
   mdns_instance_name_set("Stream Deck");
   mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+  // Home Assistant looks for this one, and offers the deck under Discovered.
+  const std::string mac = bare_mac(), name = net_name();
+  mdns_txt_item_t t[] = {{"mac", mac.c_str()}, {"friendly_name", "Stream Deck"}, {"version", esp_app_get_description()->version},
+                         {"platform", "ESP32"}, {"network", "wifi"}};
+  mdns_service_add(name.c_str(), "_esphomelib", "_tcp", NativeApi::PORT, t, sizeof t / sizeof *t);
 }
 
 static std::string to_json(cJSON* o) {
