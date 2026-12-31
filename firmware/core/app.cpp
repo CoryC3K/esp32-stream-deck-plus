@@ -214,6 +214,10 @@ void App::open_overlay(const std::string& light) {
   if (model_->dials && e->color) {
     const char* names[] = {"Red", "Green", "Blue"};
     for (int c = 0; c < 3; c++) overlay_page_.dials[c + 1] = {light, names[c], COLOR_STEP, c};
+    if (e->white && e->coldest > e->warmest) {   // whites next to the colors, brightness has keys
+      overlay_page_.dials[0].label = "Color temp";
+      overlay_page_.dials[0].temp = true;
+    }
   }
   redraw();
 }
@@ -644,6 +648,7 @@ void App::adjust(const Key& k, uint32_t now) {
 }
 void App::turn_temp(const std::string& id, int kelvin, uint32_t now) {
   hues_.erase(id);
+  if (id == overlay_) mix_drop();            // it replaces the color that was mixed
   auto h = temps_.find(id);
   temps_[id] = {kelvin, now, h == temps_.end() ? now - SEND_EVERY : h->second.sent, true, h == temps_.end() ? 0 : h->second.call};
   entity_changed(id);
@@ -823,6 +828,7 @@ void App::mix_turn(int channel, int clicks, uint32_t now) {
   if (next == mix_[channel]) return;
   mix_[channel] = next;
   mix_dirty_ = true;
+  if (temps_.erase(overlay_)) entity_changed(overlay_);   // a late white would replace the color
 }
 void App::mix_send() {
   drop_colors(overlay_);

@@ -78,7 +78,7 @@ assert seen=={True}; d.run(9000); assert strip0()==want; d.sent.clear()
 d.turn(0,10); d.run(4000); bri(70); d.run(5000); assert strip0()!=want; now=strip0(); bri(71); d.run(); bri(200); d.run(); assert strip0()!=now   # gives up after 8 s, then live again
 d.turn(0,-5); d.run(1500); bri(None,'off'); d.run(); off=strip0(); bri(None,'off'); d.run(9000); assert strip0()==off; d.sent.clear()       # switched off elsewhere shows at once
 bri(160); d.run()
-# colour page: dial 1 brightness, dials 2-4 red, green, blue
+# colour page: dial 1 whites, dials 2-4 red, green, blue
 def state(**a): d.text({'id':d.sub,'type':'event','event':{'c':{'light.all_lamps':{'+':{'s':'on','a':a}}}}}); d.run()
 d.run(2500); rgb=lambda *c: ('light.turn_on',{'rgb_color':list(c)},['light.all_lamps'])
 state(rgb_color=[255,100,0],brightness=160); d.key(0,hold=900); expect(); d.shot().save(HERE+'/out/color.png')
@@ -88,7 +88,7 @@ for _ in range(10): d.turn(2,-1); d.run(40)
 d.run(400); c=calls(); assert 3<=len(c)<=6 and c[-1]==rgb(255,64,64),c; d.sent.clear()
 d.turn(2,-99); d.turn(3,-99); d.run(300); expect(rgb(255,0,0)); d.turn(1,-99); d.run(300); expect(rgb(255,0,0)); d.turn(1,-1); d.run(300); expect()
 d.turn(2,60); d.push(2); expect(('homeassistant.toggle',None,['light.all_lamps'])) ; d.run(400); expect()
-d.turn(0,-99); d.run(300); expect(('light.turn_on',{'brightness_pct':1},['light.all_lamps']))
+d.turn(0,-99); d.run(300); expect(('light.turn_on',{'color_temp_kelvin':2000},['light.all_lamps']))
 d.key(3); expect(('light.turn_on',{'color_temp_kelvin':2700},['light.all_lamps'])); state(rgb_color=[255,167,89]); d.turn(1,-1); d.run(300); expect(rgb(255,170,91))
 d.turn(3,99); d.run(20); d.sent.clear(); d.turn(3,-99); d.key(7); assert calls()==[rgb(255,170,0)],calls(); d.sent.clear()   # leaving sends the last value
 # a light that is off has no colour yet
@@ -214,3 +214,24 @@ assert c[-1]==('media_player.volume_set',{'volume_level':.42},[V]) and ('media_p
 d.push(2); expect(('homeassistant.toggle',None,['switch.fan'])); holdd(d,2); expect(); assert kind(d)=='color_temp_kelvin'      # holding still changes the mode
 l['pages'][0]['dials'][0]['push']='nope'; assert 'dial 1' in lib.sim_layout(json.dumps(l).encode()).decode()
 print('push another device ok')
+# --- colour page: whites on dial 1, for lights that have them
+l=json.loads(json.dumps(L)); l['shows']=None; l['pages'][0]['keys'][0]={'type':'entity','entity':T}
+def page(a,state='on'): d=fresh(a,state); d.key(0,hold=900); expect(); return d
+dial=lambda i: d.strip.crop((i*200,0,i*200+200,100)).tobytes()
+rgbk=lambda *c: ('light.turn_on',{'rgb_color':list(c)},[T])
+d=page(dict(W,color_mode='color_temp',color_temp_kelvin=3000,rgb_color=[255,177,110])); d.shot().save(HERE+'/out/color_white.png')
+d.turn(0,2); d.run(300); expect(k(3300)); d.turn(0,-2); d.run(300); expect(k(3000))
+d.turn(3,5); d.run(300); expect(rgbk(255,177,135)); rep(d,color_mode='rgb',color_temp_kelvin=None,rgb_color=[255,177,135]); d.run(9000)
+d.shot().save(HERE+'/out/color_mixed.png'); was=[dial(i) for i in range(4)]
+d.turn(0,1); d.run(300); expect(k(3150)); assert dial(0)!=was[0]                                           # goes on from the last white
+rep(d,color_mode='color_temp',color_temp_kelvin=3150,rgb_color=[255,182,118]); d.run(); assert dial(3)!=was[3]     # the colour dials follow
+d.turn(3,1); d.run(300); expect(rgbk(255,182,123)); d.run(9000); d.sent.clear()
+# whichever was turned last wins, also when Home Assistant is slow
+d.answer=False; d.turn(3,1); d.run(20); d.turn(3,1); d.turn(0,1); d.answer=True; d.run(3000); c=calls(); assert 'color_temp_kelvin' in c[-1][1],c; d.sent.clear()
+d.run(9000); d.answer=False; d.turn(0,1); d.run(20); d.turn(0,1); d.turn(3,1); d.answer=True; d.run(3000); c=calls(); assert 'rgb_color' in c[-1][1],c; d.sent.clear()
+d.run(9000); d.turn(0,1); d.run(20); d.sent.clear(); d.turn(0,1); d.push(0); d.run(1500); expect(('homeassistant.toggle',None,[T]))   # no late white after a push
+d=page({'supported_color_modes':['hs'],'color_mode':'hs','hs_color':[1,99],'rgb_color':[255,3,3],'brightness':128}); d.shot().save(HERE+'/out/color_only.png')
+d.turn(0,1); d.run(300); expect(('light.turn_on',{'brightness_pct':53},[T]))                                  # no whites: still brightness
+d=page({'supported_color_modes':['color_temp'],'color_mode':'color_temp','color_temp_kelvin':3000,'brightness':128})
+d.turn(0,1); d.run(300); expect(('light.turn_on',{'brightness_pct':53},[T])); d.turn(1,1); d.run(300); expect()
+print('whites on the color page ok')

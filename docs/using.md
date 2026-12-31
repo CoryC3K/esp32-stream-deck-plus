@@ -19,7 +19,8 @@
 - **Touch strip:** tap above a dial to turn its light off, hold for 100%. Swipe to change pages.
 - **Thermostat on a dial:** turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't
   switch the heat off.
-- **Color page:** dial 1 is brightness. Dials 2 to 4 mix red, green and blue.
+- **Color page:** dial 1 is color temperature. Dials 2 to 4 mix red, green and blue. For brightness, use the 10% and 100% keys,
+  or go back and turn the light's own dial. If a light has no color temperature, dial 1 is brightness.
 
   <img src="images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
 
