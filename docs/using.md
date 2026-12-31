@@ -39,7 +39,7 @@
 
 ## Changing the layout
 
-Open `http://deck.local`, click a key or dial, pick a device, and press **Save to deck**. Drag a key onto another to swap them.
+Open `http://deck.local` or [the deck's IP address](setup.md#finding-the-ip-address), click a key or dial, pick a device, and press **Save to deck**. Drag a key onto another to swap them.
 
 ![The layout editor](images/editor.png)
 

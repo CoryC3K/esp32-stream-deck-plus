@@ -4,7 +4,7 @@
 
 ## Updating
 
-The [installer page](https://CoryC3K.github.io/esp32-stream-deck-plus/) always has the newest version. To update over Wi-Fi instead, download `streamdeck-update.bin` from the releases, then open `http://deck.local`, **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
+The [installer page](https://CoryC3K.github.io/esp32-stream-deck-plus/) always has the newest version. To update over Wi-Fi instead, download `streamdeck-update.bin` from the releases, then open `http://deck.local` or [the deck's IP address](setup.md#finding-the-ip-address), and go to **Settings**, **Firmware**. Your Wi-Fi, token and layout stay.
 On the installer page, leave **Erase device** unticked to keep your settings.
 
 ## If something is wrong

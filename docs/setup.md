@@ -83,7 +83,7 @@ the editor shows the keys of the deck that was connected last.
 
 ## Finding the IP address
 
-- **On the deck:** hold the **top left and top right keys** together for two seconds. The deck shows its address, Wi-Fi, connection to
+- **On the deck**, once it's plugged into the board: hold the **top left and top right keys** together for two seconds. The deck shows its address, Wi-Fi, connection to
   Home Assistant and firmware version. Any key closes it. This works without Wi-Fi or Home Assistant too.
 - Or, with the board on your computer's COM port, open the installer page, press **Install**, pick the port and choose **Logs & Console**.
   Tap **RST** and look for the line `online at`, followed by the address.

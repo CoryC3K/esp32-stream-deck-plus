@@ -38,7 +38,7 @@ It takes about 15 minutes. [Setup](docs/setup.md) has every step in detail, with
 1. **Install** the firmware from the [installer page](https://CoryC3K.github.io/esp32-stream-deck-plus/), with the board's **COM** port plugged into your computer.
    Leave the deck unplugged.
 2. **Wi-Fi:** on your phone, join `StreamDeck-Setup` with the password `streamdeck`, and enter your Wi-Fi details.
-3. **Home Assistant:** open `http://deck.local` and follow the page. It finds Home Assistant and shows you how to make an access token.
+3. **Home Assistant:** open `http://deck.local`, or [the board's IP address](docs/setup.md#finding-the-ip-address) if that doesn't open, and follow the page. It finds Home Assistant and shows you how to make an access token.
 4. **Solder** the two USB-OTG pads together, with everything unplugged, and check for a short. [Read this first](docs/setup.md#before-you-solder-read-this).
 5. **Connect** the deck to the **USB** port, then power to the **COM** port.
 
