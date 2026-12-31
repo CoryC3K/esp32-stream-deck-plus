@@ -603,14 +603,14 @@ void App::input(const proto::Event& e, uint32_t now) {
     case E::DialDown: {
       // Lights with colours act on release, because holding the dial changes what it does.
       if (can_cycle(page().dials[e.index])) dial_press_[e.index] = {true, false, now, view_};
-      else push(page().dials[e.index].entity);
+      else push(page().dials[e.index]);
       break;
     }
     case E::DialUp: {
       Press& p = dial_press_[e.index];
       if (p.down && !p.done && p.view == view_) {
         if (now - p.at >= HOLD_MS) cycle(e.index);
-        else push(page().dials[e.index].entity);
+        else push(page().dials[e.index]);
       }
       p = {};
       break;
@@ -753,6 +753,7 @@ void App::cycle(int i) {
   named_at_ = now_;
   dirty_ |= DIAL0 << i;
 }
+void App::push(const Dial& d) { push(d.push.empty() ? d.entity : d.push); }
 void App::push(const std::string& id) {
   if (id.empty() || id == DECK_BRIGHTNESS) return;
   if (domain(id) == "climate") return;       // a bumped knob must not switch the heat off

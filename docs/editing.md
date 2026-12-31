@@ -49,12 +49,18 @@ about a second. It's ticked for you when you pick a cover or a lock.
 
 Click one of the four fields below the keys, then pick a light, media player, fan, cover or thermostat. **Deck brightness** is in the list too.
 
-<img src="images/edit-dial.png" width="420" alt="The settings of a dial: the device list, what turning changes, the label and the speed">
+<img src="images/edit-dial.png" width="420" alt="The settings of a dial: the device list, what turning changes, the label, the speed and what pushing controls">
 
 - **Turning changes** is what the dial does after the deck starts: brightness, color or color temperature. You can also
   [switch between them on the deck](using.md#keys-dials-and-the-touch-strip) by holding the dial.
 - **Speed** is how much changes per click of the dial.
+- **Pushing controls** is normally the same device. Pick **Another device** to let a push do something else than turning does,
+  for example to switch on a fan with the dial that dims a light.
 - **Clear this dial** empties it.
+
+**The volume of a PC, with play and pause.** Home Assistant's System Bridge integration splits a PC into two media players. Pick the one whose name ends in
+*Audio* for the dial, because it sets the PC's own volume. Then set **Pushing controls** to **Another device** and pick the PC's other media player,
+the one that can play and pause.
 
 Decks without dials don't show this part.
 

@@ -20,6 +20,7 @@ struct Dial {
   int channel = -1;                   // 0-2: red, green or blue of the light, only on the colour page
   bool hue = false;                   // turn through the rainbow instead of dimming, lights only
   bool temp = false;                  // turn from warm to cool white, lights only
+  std::string push;                   // what a push controls, empty = the same entity
 };
 struct Page {
   std::string id, name;

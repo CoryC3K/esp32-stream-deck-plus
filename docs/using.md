@@ -6,7 +6,7 @@
 
 - **Top left and top right keys together, for two seconds:** the deck's address and status. Any key closes it.
 - **Key:** on or off. Hold the key of a dimmable light for its color page.
-- **Dial:** turn to change, push for on or off. Turning a light down stops at 1%, and only a push switches it off.
+- **Dial:** turn to change, push for on or off, or to play or pause a media player. A push can also [control another device](editing.md#set-up-a-dial). Turning a light down stops at 1%, and only a push switches it off.
 - **Hold a light's dial** for about a second to go to its next mode. The strip shows the mode's name for a moment, and the light stays as it is.
   - **Brightness.**
   - **Color temperature:** left is warmer, right is cooler.

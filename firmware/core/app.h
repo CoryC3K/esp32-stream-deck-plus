@@ -124,7 +124,8 @@ class App {
   bool hue_caught_up(const std::string& id, const Turn& t, uint32_t now);
   bool can_cycle(const Dial& d);              // a light that can do more than dim
   void cycle(int i);                          // brightness, whites, rainbow
-  void push(const std::string& id);           // a short push on a dial
+  void push(const Dial& d);                   // a short push on a dial
+  void push(const std::string& id);
   void mix_turn(int channel, int clicks, uint32_t now);
   void mix_send();
   void mix_drop() { mixed_ = mix_dirty_ = false; }

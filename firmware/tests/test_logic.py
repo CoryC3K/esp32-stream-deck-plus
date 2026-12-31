@@ -201,3 +201,16 @@ assert seen==['brightness_pct','color_temp_kelvin','brightness_pct'],seen
 d=fresh({'supported_color_modes':['brightness'],'brightness':100}); holdd(d,2); expect(('homeassistant.toggle',None,[T])); assert kind(d)=='brightness_pct'
 o=Image.new('RGB',(620,210),(60,60,60)); [o.paste(t,(5+i%3*205,5+i//3*103)) for i,t in enumerate(tiles)]; o.resize((1240,420)).save(HERE+'/out/cycle.png')
 print('hold to cycle ok')
+# a dial whose push controls another device than turning does, like a PC with its volume and its player apart
+V='media_player.pc_audio'; Q='media_player.pc'
+l=json.loads(json.dumps(L)); l['shows']=None; l['pages'][0]['dials']=[{'entity':V,'label':'TV','push':Q},{'entity':V},{'entity':T,'push':'switch.fan'},{'entity':V,'push':''}]
+d=Deck(l); login(d,{V:('on',{'volume_level':.3}),Q:('playing',{}),T:('on',dict(C_,brightness=100)),'switch.fan':('off',{})})
+assert Q in d.status()['states'] and 'switch.fan' in d.status()['states']
+d.push(0); d.run(300); expect(('media_player.media_play_pause',None,[Q]))
+d.push(1); expect(('media_player.media_play_pause',None,[V])); d.push(3); expect(('media_player.media_play_pause',None,[V]))
+d.turn(0,2); d.run(300); expect(('media_player.volume_set',{'volume_level':.36},[V]))
+d.answer=False; d.turn(0,1); d.run(20); d.turn(0,1); d.push(0); d.answer=True; d.run(1500); c=calls()      # a push doesn't swallow the last turn
+assert c[-1]==('media_player.volume_set',{'volume_level':.42},[V]) and ('media_player.media_play_pause',None,[Q]) in c,c; d.sent.clear()
+d.push(2); expect(('homeassistant.toggle',None,['switch.fan'])); holdd(d,2); expect(); assert kind(d)=='color_temp_kelvin'      # holding still changes the mode
+l['pages'][0]['dials'][0]['push']='nope'; assert 'dial 1' in lib.sim_layout(json.dumps(l).encode()).decode()
+print('push another device ok')
