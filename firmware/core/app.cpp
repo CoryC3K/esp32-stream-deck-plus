@@ -64,7 +64,9 @@ App::App(Out o) : out_(std::move(o)), show_({
 
 void App::set_layout(Layout l) {
   const std::string old = layout_.pages.empty() ? "" : layout_.pages[page_].id;
+  const auto names = page_names();
   layout_ = std::move(l);
+  if (page_names() != names) pages_rev_++;
   home_ = {};
   home_.type = Key::Page;
   home_.page = layout_.pages[0].id;
@@ -80,7 +82,7 @@ void App::set_layout(Layout l) {
   temps_.clear();
   show_.stop();
   brightness_ = layout_.brightness;
-  asleep_ = false;
+  asleep_ = switched_off_ = false;
   last_input_ = now_;
   out_.brightness(brightness_);
   if (ha_ == Ha::Ready) subscribe();
@@ -96,7 +98,7 @@ void App::deck_attached(const proto::Model& m) {
   }
   for (auto& p : press_) p = {};
   for (auto& p : dial_press_) p = {};
-  out_.brightness(asleep_ ? layout_.idle_brightness : brightness_);
+  out_.brightness(asleep_ ? sleep_level() : brightness_);
   redraw();
 }
 void App::redraw() {
@@ -459,7 +461,7 @@ void App::start_show(bool storm) {
 // ---------------------------------------------------------------- input
 
 void App::wake() {
-  asleep_ = false;
+  asleep_ = switched_off_ = false;
   out_.brightness(brightness_);
 }
 const Key& App::key_at(int i) const {
@@ -529,9 +531,9 @@ void App::input(const proto::Event& e, uint32_t now) {
   if (layout_.pages.empty() || (e.type <= E::KeyUp && e.index >= model_->keys())) return;
   if (e.type <= E::KeyUp && is_corner(e.index)) corner(e.index, e.type == E::KeyDown, now);
   if (asleep_) {
-    const bool dark = layout_.idle_brightness == 0;
+    const bool was_dark = dark();
     wake();
-    if (dark) return;                        // the first touch only lights the deck
+    if (was_dark) return;                        // the first touch only lights the deck
   }
   if (e.type == E::KeyDown) last_key_ = e.index;
   if (info_) {                               // anything closes it, and does nothing else
@@ -651,6 +653,29 @@ void App::turn_hue(const std::string& id, int hue, uint32_t now) {
   auto h = hues_.find(id);
   hues_[id] = {hue, now, h == hues_.end() ? now - SEND_EVERY : h->second.sent, true, h == hues_.end() ? 0 : h->second.call};
   entity_changed(id);
+}
+void App::set_screen(bool on) {
+  if (on == screen_on()) return;
+  if (on) {
+    last_input_ = now_;                      // or it could go dark again right away
+    wake();
+  } else {
+    asleep_ = switched_off_ = true;
+    out_.brightness(0);
+  }
+}
+std::vector<std::string> App::page_names() const {
+  std::vector<std::string> all;
+  for (const Page& p : layout_.pages) {
+    const std::string name = p.name.empty() ? p.id : p.name;
+    std::string s = name;
+    for (int n = 2; std::find(all.begin(), all.end(), s) != all.end(); n++) s = name + " (" + std::to_string(n) + ")";
+    all.push_back(s);
+  }
+  return all;
+}
+void App::set_page(int i) {
+  if (i >= 0 && i < (int)layout_.pages.size() && ((size_t)i != page_ || !overlay_.empty())) open_page(i);
 }
 void App::set_brightness(int percent) {
   brightness_ = std::clamp(percent, 5, 100);
@@ -1132,7 +1157,7 @@ bool App::tick(uint32_t now) {
   }
 
   // Not while dark, and not when saving power.
-  if (now - frame_at_ >= FRAME && !layout_.wifi_save && !(asleep_ && !layout_.idle_brightness)) {
+  if (now - frame_at_ >= FRAME && !layout_.wifi_save && !dark()) {
     frame_at_ = now;
     frame_++;
     for (int i = 0; i < 4; i++) if (running(page().dials[i])) dirty_ |= DIAL0 << i;
@@ -1345,7 +1370,7 @@ bool App::boot(uint32_t now) {
   if (now - boot_at_ >= TICK) {
     boot_at_ = now;
     boot_frame_++;
-    if (!(asleep_ && !layout_.idle_brightness) && !failed) dirty_ |= 0xF0 | 1 << step;
+    if (!dark() && !failed) dirty_ |= 0xF0 | 1 << step;
   }
   const std::string shown = title + "\n" + detail + "\n" + std::to_string(step) + (failed ? "!" : "");
   if (shown != boot_shown_) {
@@ -1387,7 +1412,7 @@ bool App::boot_keys(uint32_t now, int step, bool failed, float progress, const s
   if (now - boot_at_ >= pace) {
     boot_at_ = now;
     boot_frame_++;
-    if (!(asleep_ && !layout_.idle_brightness) && !failed) {
+    if (!dark() && !failed) {
       if (steps) dirty_ |= 1ull << step;
       if (!read && !model_->bmp()) dirty_ |= all_keys() >> wave << wave;
     }

@@ -54,7 +54,7 @@ static void native_task(void*) {
       }
       if (ok && c->api.subscribed()) {
         if (!asked) { state = server.state(); asked = true; }
-        c->api.update(state, out);
+        ok = c->api.update(state, now / 1000, out);
       }
       ok &= flush(c->fd, out);
       if (ok) { ++c; continue; }

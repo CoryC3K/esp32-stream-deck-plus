@@ -72,6 +72,12 @@ class App {
   void input(const proto::Event& e, uint32_t now);
   int brightness() const { return brightness_; }   // of the deck, while it is in use
   void set_brightness(int percent);                // like its dial: until a restart or a saved layout
+  bool screen_on() const { return !dark(); }
+  void set_screen(bool on);                        // off: until someone touches the deck, or it is switched on again
+  int page_index() const { return page_; }
+  std::vector<std::string> page_names() const;     // each one different, in the layout's order
+  int pages_rev() const { return pages_rev_; }     // counts changes of the above
+  void set_page(int index);
   // Does timed work and draws at most one tile. True if there is more to draw.
   bool tick(uint32_t now);
 
@@ -130,6 +136,8 @@ class App {
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now
   void wake();
+  bool dark() const { return asleep_ && !sleep_level(); }
+  int sleep_level() const { return switched_off_ ? 0 : layout_.idle_brightness; }
   // Info screen: hold both upper corner keys. Works in every state, as it is for when something doesn't.
   bool is_corner(int key) const { return key == 0 || key == model_->cols - 1; }
   void corner(int key, bool down, uint32_t now);
@@ -195,5 +203,7 @@ class App {
   std::string info_title_, info_detail_;      // for the strip or the Neo's screen
   uint64_t info_dirty_ = 0;
   bool offline_shown_ = false, asleep_ = false;
+  bool switched_off_ = false;                 // asleep because someone said so, not because nobody was there
+  int pages_rev_ = 0;
   int brightness_ = 70;                       // as set now, may differ from the layout
 };

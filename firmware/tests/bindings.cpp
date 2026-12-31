@@ -36,16 +36,25 @@ const char* sim_starter(const char* plus) { static std::string s; s = starter_la
 void sim_suggest() { app->suggest(); }
 int sim_suggest_state() { return app->suggestions().state(); }
 const char* sim_fill(const char* plus) { static std::string s; s = app->suggestions().fill(starter_layout(plus, *model), *model); return s.c_str(); }
+void sim_set_screen(int on) { app->set_screen(on); }
+int sim_screen_on() { return app->screen_on(); }
+void sim_set_page(int i) { app->set_page(i); }
+int sim_page() { return app->page_index(); }
+int sim_pages_rev() { return app->pages_rev(); }
+const char* sim_page_names() { static std::string s; s.clear(); for (auto& n : app->page_names()) s += n + "\n"; return s.c_str(); }
 void sim_set_brightness(int p) { app->set_brightness(p); }
 int sim_get_brightness() { return app->brightness(); }
 // The device connection: one client at a time.
 static NativeApi* napi; static std::string nout;
 void nat_open(const char* name, const char* mac) {
   delete napi;
-  napi = new NativeApi({name, mac, "1.2.3", "Stream Deck +"}, {[](int p) { cb(5, p, 0, nullptr, 0); }, [] { cb(6, 0, 0, nullptr, 0); }});
+  napi = new NativeApi({name, mac, "1.2.3", "Stream Deck +", {"Home", "Lamps", "Lamps (2)"}, 7}, {[](int p) { cb(5, p, 0, nullptr, 0); }, [] { cb(6, 0, 0, nullptr, 0); },
+    [](bool on) { cb(7, on, 0, nullptr, 0); }, [](int i) { cb(8, i, 0, nullptr, 0); }, [](uint32_t t) { cb(9, t, 0, nullptr, 0); }});
 }
 int nat_feed(const uint8_t* d, size_t n) { return napi->feed((const char*)d, n, nout); }
-void nat_update(int brightness, int deck) { napi->update({brightness, !!deck}, nout); }
+int nat_update(int brightness, int deck, int screen, int page, int rev, int rssi, unsigned errors, uint32_t started, uint32_t now) {
+  return napi->update({brightness, !!deck, !!screen, page, rev, rssi, errors, started}, now, nout);
+}
 size_t nat_take(uint8_t* o, size_t max) { size_t n = std::min(max, nout.size()); memcpy(o, nout.data(), n); nout.erase(0, n); return n; }
 // The keys' texts, lines separated by |, keys by newlines.
 const char* sim_message(const char* t, const char* d, int keys) {

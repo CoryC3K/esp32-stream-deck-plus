@@ -25,7 +25,7 @@ should now come back by itself.
 - **Dials** dim lights and set volume, fan speed, covers or a thermostat, with the value on the touch strip.
 - **Hold a light's dial** to switch what it turns: brightness, warm to cool white, or the whole rainbow.
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
-- **Home Assistant discovers it** and gets a slider for its brightness, a restart button and a link to its settings.
+- **Home Assistant discovers it** and can switch its screen off, change its page and set its brightness, also in automations.
 - **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
 <img src="docs/images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
@@ -206,10 +206,14 @@ This part is optional. It adds the deck to Home Assistant's devices, with nothin
 Its device page then has:
 
 - **Visit:** opens the deck's own page, where you choose what the keys do.
-- **Brightness:** the deck's own brightness, also for automations, such as dimming it at night. It goes back to the one in the layout when the deck
-  restarts or you save a layout.
+- **Screen:** turns the deck dark. Touching the deck lights it again, and that first touch does nothing else.
+- **Page:** shows another page of the deck.
+- **Brightness:** the deck's own brightness. It goes back to the one in the layout when the deck restarts or you save a layout.
 - **Restart:** restarts the board.
-- **Deck:** whether the Stream Deck is plugged into the board.
+- **Deck, Wi-Fi signal, Last restart and USB errors:** for finding out what's wrong when something is. **Deck** is whether the Stream Deck is plugged into the board.
+  The signal and the errors are updated once a minute at most.
+
+You can use all of these in automations, for example to switch the screen off at bedtime, or to open the page with your media controls when the TV turns on.
 
 **You still need the access token** from [the setup](#setting-it-up). The keys and dials use it to control your home, and this doesn't replace it.
 
@@ -273,7 +277,7 @@ On the installer page, leave **Erase device** unticked to keep your settings.
 
 - Everything stays on your network. The firmware contacts only your Home Assistant.
 - Anyone on your network can open the deck's page and change the layout. It has no password. The connection that Home Assistant discovers has none either:
-  it can set the deck's brightness and restart the board.
+  it can switch the screen off, change the page, set the brightness and restart the board.
 - The Home Assistant token is stored unencrypted on the board and gives broad access. The page never shows it, but delete it in Home Assistant
   before you sell or give the board away.
 - With a plain `http` address, the token crosses your network unencrypted. Use an `https://` address if that matters to you.
