@@ -3,14 +3,14 @@
 Plug an Elgato Stream Deck into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
 
-<img src="docs/images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
+<a href="https://CoryC3K.github.io/esp32-stream-deck-plus/"><img src="docs/images/install-button.png" width="411" alt="Install it from your browser"></a>
+
+<img src="docs/images/deck-photo.jpg" width="800" alt="A Stream Deck + running from a battery pack, with its main page: keys for lights, lamps, the garage and all off, and three dimmers and a thermostat on the touch strip">
 
 - **Keys** switch lights, plugs, fans, scenes, locks, covers and more, and show their state live.
 - **Dials** dim lights, change their color, and set volume, fan speed, covers or a thermostat.
 - **Change the layout in your browser.** No YAML and no reflashing.
 - **Home Assistant discovers it** and can switch its screen off, change its page and set its brightness, also in automations.
-
-**[Install it from your browser](https://CoryC3K.github.io/esp32-stream-deck-plus/)**
 
 ![The deck with a demo home](docs/images/deck-home.png)
 

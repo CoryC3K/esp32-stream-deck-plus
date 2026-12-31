@@ -20,6 +20,9 @@
 - **Thermostat on a dial:** turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't
   switch the heat off.
 - **Color page:** dial 1 is brightness. Dials 2 to 4 mix red, green and blue.
+
+  <img src="images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
+
 - **Plus and minus keys:** in the editor, choose **Turn something up or down** to put brightness, volume, fan speed, a cover or a thermostat on keys.
   Hold the key to keep going.
 - **Start-up:** the upper keys show four steps: deck, Wi-Fi, Home Assistant and lights. The first one also shows the firmware version. If one turns red, the strip says why.
