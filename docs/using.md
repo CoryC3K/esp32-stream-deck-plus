@@ -39,21 +39,14 @@
 
 ## Changing the layout
 
-Open `http://deck.local` or [the deck's IP address](setup.md#finding-the-ip-address), click a key or dial, pick a device, and press **Save to deck**. Drag a key onto another to swap them.
-
-![The layout editor](images/editor.png)
-
-If a device is renamed or removed in Home Assistant, its key shows a red question mark and the page lists it.
-A layout made for a larger deck keeps the keys that don't fit, but doesn't show them.
-Under **Settings** you can download the layout as a file and load it again. [examples/demo-layout.json](../examples/demo-layout.json) is
-the one in the pictures. It uses the devices of Home Assistant's `demo` integration.
+You choose what the keys and dials do in your browser. [Programming the keys and dials](editing.md) shows how, step by step.
 
 ## Hidden light shows
 
 > **Photosensitivity warning:** both shows change lights suddenly, and the storm includes flashes. They can affect people with
 > photosensitive epilepsy, so ask everyone in the room first.
 
-They are off until you set them up. Download your layout file, replace `"shows": null` with something like this, and load it again:
+They are off until you set them up. [Download your layout file](editing.md#keep-a-copy), replace `"shows": null` with something like this, and load it again:
 
 ```json
 "shows": {
