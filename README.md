@@ -23,7 +23,7 @@ It boots in seconds and runs from almost any USB-C phone charger, plugged into t
 
 ## What you need
 
-- A **Stream Deck**. Only the Stream Deck + is [tested on a real one](docs/supported-decks.md) so far.
+- A **Stream Deck**. The Stream Deck + is [tested on a real one](docs/supported-decks.md), and one person got the first Stream Deck working with their own build.
 - An **ESP32-S3 board, N16R8** (16 MB of flash, 8 MB of octal PSRAM), with two USB-C ports and solder pads on the back labeled **USB-OTG**.
   Boards sold under the same name differ, so [compare the photos](docs/setup.md#what-you-need) before you buy.
 - A soldering iron and a multimeter.
@@ -65,7 +65,7 @@ Everything stays on your network, but the deck's page has no password, so anyone
 The firmware was written with Claude, Anthropic's AI, and tried out on real hardware.
 
 The way it handles the deck's oversized USB endpoints follows Joe Angell's DeckKit (MIT).
-Retsamel found what the first Stream Deck needs, with the start sequence from dochevviktor's esp-deck. Icons are Material Design Icons by Pictogrammers and
+[Retsamel](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/4) found what the first Stream Deck needs, with the start sequence from dochevviktor's esp-deck. Icons are Material Design Icons by Pictogrammers and
 the text is Roboto. The installer is [ESP Web Tools](https://esphome.github.io/esp-web-tools/) by the Open Home Foundation.
 The full list is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The project's own code is under the [MIT license](LICENSE).
 
