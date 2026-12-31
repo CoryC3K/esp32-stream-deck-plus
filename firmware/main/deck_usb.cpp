@@ -3,6 +3,7 @@
 #include "deck_usb.h"
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <esp_attr.h>
@@ -14,6 +15,7 @@
 #include <freertos/task.h>
 #include <soc/soc.h>
 #include <usb/usb_host.h>
+#include "store.h"
 #include "web.h"
 
 static const char* TAG = "deck";
@@ -52,6 +54,13 @@ RTC_NOINIT_ATTR static uint32_t restarts_magic, restarts;   // in a row without 
 static bool unsupported;                      // something else is plugged in: leave it alone
 static int64_t lost_at, next_try;             // 0 = no deck is missing
 static int tries;
+
+// The USB hardware has 200 words of buffer. Most decks need them for 512-byte packets from the deck, the first
+// Stream Deck for 512-byte packets to it, and there is no room for both. The split is made at startup, for the
+// deck from last time. With a different kind of deck, the board restarts once the app has stored the new one.
+static bool first_split;
+static const proto::Model* refit;             // the deck to restart for
+static int64_t refit_at;
 
 static void set_text(const std::string& t, bool attached = false) {
   std::lock_guard g(mtx);
@@ -117,6 +126,32 @@ static void ctrl_done(usb_transfer_t* t) {
     sent_bright = -1;
     bright_retry = esp_timer_get_time() + 2000000;
   }
+}
+
+// The first Stream Deck shows nothing until it has been greeted the way a PC does it.
+// (Found by Retsamel, sequence from dochevviktor's esp-deck, MIT.)
+static void greet_done(usb_transfer_t* t) {
+  ctrl_busy = false;
+  if (t->status != USB_TRANSFER_STATUS_COMPLETED) ESP_LOGW(TAG, "greeting failed, status %d", t->status);
+}
+static void greet(uint8_t type, uint8_t request, uint16_t value, uint16_t len) {
+  if (ctrl_busy || gone) return;
+  const uint8_t setup[8] = {type, request, (uint8_t)value, (uint8_t)(value >> 8), pipes.iface, 0, (uint8_t)len, (uint8_t)(len >> 8)};
+  memcpy(ctrl->data_buffer, setup, 8);
+  ctrl->num_bytes = 8 + (len + 63) / 64 * 64;       // whole packets, as ESP-IDF wants it
+  if (usb_host_transfer_submit_control(client, ctrl) != ESP_OK) { ESP_LOGW(TAG, "greeting not sent"); return; }
+  ctrl_busy = true;
+  for (int i = 0; i < 40 && ctrl_busy; i++) usb_host_client_handle_events(client, pdMS_TO_TICKS(25));
+}
+static void greet_first() {
+  ctrl->callback = greet_done;
+  greet(0x21, 0x0A, 0, 0);                          // SET_IDLE
+  greet(0x81, 0x06, 0x2200, 267);                   // GET_DESCRIPTOR, HID report
+  greet(0xA1, 0x01, 0x0304, 17);                    // GET_REPORT, feature 4 (its firmware version)
+  ctrl->callback = ctrl_done;
+  memset(report, 0, proto::MAX_REPORT);             // an empty report ends a picture that was cut off
+  report[0] = 2;
+  report_len = proto::MAX_REPORT;
 }
 
 static bool fill_report() {
@@ -227,9 +262,18 @@ static void attach(uint8_t addr) {
     unsupported = true;
     return reject(msg);
   }
+  const bool first = found->wire == proto::Model::First;
+  if (first != first_split) {
+    refit = found;
+    refit_at = esp_timer_get_time() + SEC;
+    unsupported = true;                             // not lost, so don't go looking for it
+    restarts = 0;
+    on_attach(*found);                              // the app stores it
+    return reject("Restarting for a different kind of Stream Deck");
+  }
   auto* raw = const_cast<uint8_t*>((const uint8_t*)c);
   ESP_LOG_BUFFER_HEX_LEVEL(TAG, raw, c->wTotalLength, ESP_LOG_INFO);   // as the deck sent it
-  if (!proto::find_pipes(raw, c->wTotalLength, pipes)) return reject("The Stream Deck's USB endpoints are not as expected");
+  if (!proto::find_pipes(raw, c->wTotalLength, pipes, first)) return reject("The Stream Deck's USB endpoints are not as expected");
   e = usb_host_interface_claim(client, dev, pipes.iface, 0);
   if (e != ESP_OK) {
     snprintf(msg, sizeof msg, "Could not claim the Stream Deck: %s", esp_err_to_name(e));
@@ -256,6 +300,7 @@ static void attach(uint8_t addr) {
   report_len = report_off = 0;
   bright_retry = 0;
   rx_at = esp_timer_get_time();
+  if (first) greet_first();
   snprintf(msg, sizeof msg, "%s connected (IN %u, OUT %u bytes)", model->name, pipes.in_mps, pipes.out_mps);
   ESP_LOGI(TAG, "%s", msg);
   set_text(msg, true);
@@ -322,6 +367,16 @@ static void recover() {
   power_cycle();
   next_try = esp_timer_get_time() + (tries < TRIES ? 10 : 60) * SEC;
 }
+static void restart_to_refit() {
+  if (esp_timer_get_time() < refit_at) return;
+  refit_at = esp_timer_get_time() + SEC;
+  if (store_get("model") != std::to_string(refit->pid)) return;   // without it, this would go round in circles
+  vTaskDelay(pdMS_TO_TICKS(1000));                  // the app may still be storing the rest
+  if (!may_restart()) return;                       // later, once the update has proven itself
+  ESP_LOGW(TAG, "restarting to set up USB for the %s", refit->name);
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_restart();
+}
 static void usb_task(void*) {
   for (;;) {
     beat = (uint32_t)(esp_timer_get_time() / 1000) | 1;
@@ -342,8 +397,10 @@ static void usb_task(void*) {
       uint8_t a = new_addr;
       new_addr = 0;
       unsupported = false;
+      refit = nullptr;
       attach(a);
     }
+    if (refit) restart_to_refit();
     if (!dev && !unsupported) recover();
     if (dev && !gone && !failed) service();
   }
@@ -368,6 +425,9 @@ void deck_usb_start(DeckEvents in, std::function<void(const proto::Model&)> att)
   usb_host_config_t h = {};
   h.intr_flags = ESP_INTR_FLAG_LEVEL1;
   h.root_port_unpowered = true;                     // until the client below is listening
+  const proto::Model* last = proto::find_model(atoi(store_get("model").c_str()));
+  first_split = last && last->wire == proto::Model::First;
+  if (first_split) h.fifo_settings_custom = {.nptx_fifo_lines = 16, .ptx_fifo_lines = 149, .rx_fifo_lines = 35};
   ESP_ERROR_CHECK(usb_host_install(&h));
   usb_host_client_config_t c = {};
   c.max_num_event_msg = 8;
@@ -375,7 +435,7 @@ void deck_usb_start(DeckEvents in, std::function<void(const proto::Model&)> att)
   ESP_ERROR_CHECK(usb_host_client_register(&c, &client));
   ESP_ERROR_CHECK(usb_host_transfer_alloc(512, 0, &rx));
   ESP_ERROR_CHECK(usb_host_transfer_alloc(proto::OUT_REPORT, 0, &tx));
-  ESP_ERROR_CHECK(usb_host_transfer_alloc(64, 0, &ctrl));
+  ESP_ERROR_CHECK(usb_host_transfer_alloc(512, 0, &ctrl));
   xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, nullptr, 12, nullptr, 1);
   xTaskCreatePinnedToCore(usb_task, "usb_deck", 6144, nullptr, 11, nullptr, 1);
   usb_host_lib_set_root_port_power(true);

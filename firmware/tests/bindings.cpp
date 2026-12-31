@@ -57,5 +57,5 @@ int sim_brightness(uint8_t* o, int p) { return proto::brightness(*model, o, p); 
 int sim_bar_page(uint8_t* o, const uint8_t* j, size_t n, unsigned p) { return proto::bar_page(o, j, n, p); }
 int sim_key_page(uint8_t* o, int k, const uint8_t* j, size_t n, unsigned p) { return proto::key_page(*model, o, k, j, n, p); }
 int sim_strip_page(uint8_t* o, int x, int w, const uint8_t* j, size_t n, unsigned p) { return proto::strip_page(o, x, w, j, n, p); }
-int sim_pipes(uint8_t* c, size_t n, int* r) { proto::Pipes p; bool ok = proto::find_pipes(c, n, p); r[0] = p.iface; r[1] = p.in; r[2] = p.out; r[3] = p.in_mps; r[4] = p.out_mps; return ok; }
+int sim_pipes(uint8_t* c, size_t n, int* r, int first) { proto::Pipes p; bool ok = proto::find_pipes(c, n, p, first); r[0] = p.iface; r[1] = p.in; r[2] = p.out; r[3] = p.in_mps; r[4] = p.out_mps; return ok; }
 }
