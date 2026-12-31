@@ -10,7 +10,7 @@ It boots in seconds and runs from almost any USB-C phone charger, plugged into t
 
 - **Keys** switch lights, plugs, fans, scenes, locks, covers and more, and show their state live.
 - **Dials** dim lights, change their color, and set volume, fan speed, covers or a thermostat.
-- **Change the layout in your browser.** No YAML and no reflashing.
+- **[Change the layout in your browser](docs/editing.md).** No YAML and no reflashing.
 - **Home Assistant discovers it** and can switch its screen off, change its page and set its brightness, also in automations.
 
 ![The deck with a demo home](docs/images/deck-home.png)
@@ -41,6 +41,7 @@ It takes about 15 minutes. [Setup](docs/setup.md) has every step in detail, with
 3. **Home Assistant:** open `http://deck.local`, or [the board's IP address](docs/setup.md#finding-the-ip-address) if that doesn't open, and follow the page. It finds Home Assistant and shows you how to make an access token.
 4. **Solder** the two USB-OTG pads together, with everything unplugged, and check for a short. [Read this first](docs/setup.md#before-you-solder-read-this).
 5. **Connect** the deck to the **USB** port, then power to the **COM** port.
+6. **Choose what the keys do** on the same page as in step 3. See [Programming the keys and dials](docs/editing.md).
 
 > **Warning: once the pads are bridged, never plug the port labeled USB into a computer, charger or power bank.**
 > It can damage them or cause overheating. From then on, USB is only for the deck, and COM is for power and flashing.
@@ -50,7 +51,8 @@ It takes about 15 minutes. [Setup](docs/setup.md) has every step in detail, with
 | Page | What's in it |
 |---|---|
 | [Setup](docs/setup.md) | The board, soldering, Wi-Fi, the access token, finding the deck's address, two decks |
-| [Using the deck](docs/using.md) | Keys, dials, decks with keys only, changing the layout, light shows |
+| [Programming the keys and dials](docs/editing.md) | The editor in your browser, step by step, with pictures |
+| [Using the deck](docs/using.md) | Keys, dials, decks with keys only, light shows |
 | [The deck in Home Assistant](docs/home-assistant.md) | Discovery, controls for automations, the key editor in the menu, privacy and security |
 | [Supported decks](docs/supported-decks.md) | Which models work, and what has been tested |
 | [Updating and troubleshooting](docs/troubleshooting.md) | New versions, and what to do if something is wrong |
