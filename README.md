@@ -2,6 +2,7 @@
 
 Plug an Elgato Stream Deck into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
+It boots in seconds and runs from almost any USB-C phone charger, plugged into the board's **COM** port.
 
 <a href="https://CoryC3K.github.io/esp32-stream-deck-plus/"><img src="docs/images/install-button.png" width="411" alt="Install it from your browser"></a>
 
@@ -26,7 +27,8 @@ There is no computer in between: the board is the USB host, joins your Wi-Fi and
 - An **ESP32-S3 board, N16R8** (16 MB of flash, 8 MB of octal PSRAM), with two USB-C ports and solder pads on the back labeled **USB-OTG**.
   Boards sold under the same name differ, so [compare the photos](docs/setup.md#what-you-need) before you buy.
 - A soldering iron and a multimeter.
-- A USB data cable from the board to the deck, and a 5 V, 2 A USB power supply with a cable for the board.
+- A USB data cable from the board to the deck.
+- Power for the board: a USB-C phone charger or another USB supply that gives 5 V and at least 2 A, with a cable. It goes into **COM**, never into the port labeled USB.
 - A 2.4 GHz Wi-Fi network.
 
 ## Quick install

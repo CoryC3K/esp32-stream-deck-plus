@@ -16,7 +16,7 @@ The software first, then the soldering. A first install took about 15 minutes.
 
 - A soldering iron, and a multimeter to check the result.
 - A USB cable that carries data, from the board's USB port to the deck.
-- A 5 V, 2 A USB power supply and a cable for the COM port.
+- A USB-C phone charger or another USB supply that gives 5 V and at least 2 A, and a cable. It goes into the **COM** port, never into the one labeled USB.
 - A 2.4 GHz Wi-Fi network. The ESP32-S3 doesn't do 5 GHz.
 
 ## Before you solder: read this
