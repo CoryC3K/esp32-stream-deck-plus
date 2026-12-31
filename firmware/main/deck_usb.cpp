@@ -12,6 +12,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <soc/soc.h>
 #include <usb/usb_host.h>
 #include "web.h"
 
@@ -39,7 +40,7 @@ static unsigned page_no;
 static Jpeg frame;
 static uint8_t* report;               // being sent, in pieces the USB host can queue
 static size_t report_len, report_off;
-static int64_t tx_since, bright_retry, redraw_at;
+static int64_t tx_since, bright_retry, redraw_at, rx_at;
 static std::atomic<uint32_t> beat{0};
 
 // Getting a lost deck back. ESP-IDF tries once to set up a deck and says nothing when that fails,
@@ -98,6 +99,7 @@ static void rx_done(usb_transfer_t* t) {
     failed = true;
     return;
   }
+  rx_at = esp_timer_get_time();
   std::vector<proto::Event> ev;
   decoder.feed(t->data_buffer, t->actual_num_bytes, ev);
   if (!ev.empty()) on_input(ev);
@@ -105,7 +107,8 @@ static void rx_done(usb_transfer_t* t) {
 static void tx_done(usb_transfer_t* t) {
   tx_busy = false;
   tx_ok = t->status == USB_TRANSFER_STATUS_COMPLETED && t->actual_num_bytes == t->num_bytes;
-  if (!tx_ok) { ESP_LOGW(TAG, "image packet failed, status %d, %d bytes", t->status, t->actual_num_bytes); failed = true; }
+  if (!tx_ok && !gone && !failed) ESP_LOGW(TAG, "image packet failed, status %d, %d bytes", t->status, t->actual_num_bytes);
+  failed |= !tx_ok;
 }
 static void ctrl_done(usb_transfer_t* t) {
   ctrl_busy = false;
@@ -149,6 +152,24 @@ static bool next_report() {
   return false;
 }
 
+// Why did a transfer get stuck? Enabled channels mean that the deck keeps saying "not now", a stopped one
+// that the USB host lost track. Frame numbers that stand still mean that the USB host itself has stopped.
+static void log_usb(int64_t now) {
+  constexpr uint32_t USB = 0x60080000;        // reading these changes nothing
+  const unsigned frame_no = REG_READ(USB + 0x408) & 0xFFFF;
+  vTaskDelay(pdMS_TO_TICKS(20));
+  ESP_LOGW(TAG, "picture %d, byte %u of %u, last key or dial %d s ago, waiting: keys %d, brightness %d", cur, (unsigned)report_off,
+           (unsigned)report_len, (int)((now - rx_at) / SEC), rx_busy, ctrl_busy);
+  ESP_LOGW(TAG, "port %08x, frame %u then %u, interrupts %08x, channels %08x", (unsigned)REG_READ(USB + 0x440), frame_no,
+           (unsigned)(REG_READ(USB + 0x408) & 0xFFFF), (unsigned)REG_READ(USB + 0x14), (unsigned)REG_READ(USB + 0x414));
+  for (uint32_t c = 0; c < 8; c++) {
+    const uint32_t at = USB + 0x500 + c * 0x20;
+    if (const uint32_t chr = REG_READ(at); chr & 0x7FF)
+      ESP_LOGW(TAG, "channel %u: endpoint %u %s, %08x, status %08x, size %08x", (unsigned)c, (unsigned)(chr >> 11 & 15),
+               chr >> 15 & 1 ? "in" : "out", (unsigned)chr, (unsigned)REG_READ(at + 8), (unsigned)REG_READ(at + 0x10));
+  }
+}
+
 static void service() {
   const int64_t now = esp_timer_get_time();
   if (redraw_at && now > redraw_at) {               // images sent while the deck starts up can get lost
@@ -171,7 +192,7 @@ static void service() {
     else bright_retry = now + 2000000;
   }
   if (tx_busy) {
-    if (now - tx_since > 3000000) { ESP_LOGW(TAG, "the deck stopped taking images"); failed = true; }
+    if (now - tx_since > 3000000) { ESP_LOGW(TAG, "the deck stopped taking images"); log_usb(now); failed = true; }
     return;
   }
   if (report_off >= report_len && !next_report()) return;
@@ -234,6 +255,7 @@ static void attach(uint8_t addr) {
   sent_bright = cur = -1;
   report_len = report_off = 0;
   bright_retry = 0;
+  rx_at = esp_timer_get_time();
   snprintf(msg, sizeof msg, "%s connected (IN %u, OUT %u bytes)", model->name, pipes.in_mps, pipes.out_mps);
   ESP_LOGI(TAG, "%s", msg);
   set_text(msg, true);
@@ -242,8 +264,21 @@ static void attach(uint8_t addr) {
   redraw_at = esp_timer_get_time() + 2500000;
   on_attach(*model);
 }
-static void detach() {
-  set_text(gone ? "Stream Deck unplugged" : "Restarting the USB connection");
+[[noreturn]] static void stuck() {
+  ESP_LOGE(TAG, "USB is stuck, restarting the board");
+  vTaskDelay(pdMS_TO_TICKS(100));
+  esp_restart();
+}
+// After an error, take the port's power away before anything else. Stopping a transfer on a port that is on
+// can wait forever in ESP-IDF, when the channel stops with an error or doesn't answer (esp-usb issue 633).
+// Without power, ESP-IDF drops the transfers by itself, as if the deck had been unplugged.
+static void drop() {
+  ESP_LOGW(TAG, "restarting the USB connection");
+  usb_host_lib_set_root_port_power(false);
+  for (int i = 0; i < 40 && !gone; i++) usb_host_client_handle_events(client, pdMS_TO_TICKS(25));
+  if (!gone) stuck();
+}
+static void detach() {                        // only once the deck is gone, see drop()
   for (uint8_t ep : {pipes.in, pipes.out}) {
     usb_host_endpoint_halt(dev, ep);
     usb_host_endpoint_flush(dev, ep);
@@ -251,8 +286,7 @@ static void detach() {
   for (int i = 0; i < 40 && (rx_busy || tx_busy || ctrl_busy); i++) usb_host_client_handle_events(client, pdMS_TO_TICKS(25));
   if (rx_busy || tx_busy || ctrl_busy || usb_host_interface_release(client, dev, pipes.iface) != ESP_OK ||
       usb_host_device_close(client, dev) != ESP_OK) {
-    ESP_LOGE(TAG, "USB is stuck, restarting the board");
-    esp_restart();
+    stuck();
   }
   dev = nullptr;
 }
@@ -295,6 +329,8 @@ static void usb_task(void*) {
     if (dev && (gone || failed)) {
       const bool reset = !gone;
       if (reset) { std::lock_guard g(mtx); info.errors++; }
+      set_text(reset ? "Restarting the USB connection" : "Stream Deck unplugged");
+      if (reset) drop();
       detach();
       gone = failed = false;
       tries = 0;

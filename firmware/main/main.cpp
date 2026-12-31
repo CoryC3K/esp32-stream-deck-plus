@@ -193,10 +193,10 @@ static void app_task(void*) {
 }
 
 // Nothing here should take more than a few seconds. A slow network can add up to about half a minute.
-static constexpr uint32_t STUCK_MS = 90000;
+static constexpr uint32_t STUCK_MS = 90000, USB_STUCK_MS = 30000;
 static void check_alive() {
   const uint32_t app_at = app_beat, usb_at = deck_usb_beat(), now = ms();   // the clock last
-  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > STUCK_MS ? "USB" : nullptr;
+  const char* who = now - app_at > STUCK_MS ? "app" : usb_at && now > usb_at && now - usb_at > USB_STUCK_MS ? "USB" : nullptr;
   if (!who) return;
   ESP_LOGE(TAG, "the %s task is stuck, restarting the board", who);
   vTaskDelay(pdMS_TO_TICKS(100));
