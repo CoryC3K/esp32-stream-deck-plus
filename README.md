@@ -3,7 +3,12 @@
 Plug an Elgato Stream Deck into an ESP32-S3 board and it becomes a wireless control panel for Home Assistant.
 There is no computer in between: the board is the USB host, joins your Wi-Fi and talks to Home Assistant directly.
 
-## New in 1.8.1: more Stream Decks, and testers wanted
+## New: Home Assistant finds the deck by itself
+
+Once the board is on your Wi-Fi, Home Assistant lists it as a discovered ESPHome device, and you can add it with two clicks. There's no add-on, no HACS
+and no YAML. You can also put the deck's key editor in Home Assistant's own menu. See [The deck in Home Assistant](#the-deck-in-home-assistant).
+
+## More Stream Decks, and testers wanted
 
 The firmware now has support for the **MK.2, V2, XL, Neo, Mini and the first Stream Deck**, not only the Stream Deck +.
 It should work, but so far it has **hardly run on real ones**, mostly in a simulator, because I only have a Stream Deck +.
@@ -20,6 +25,7 @@ should now come back by itself.
 - **Dials** dim lights and set volume, fan speed, covers or a thermostat, with the value on the touch strip.
 - **Hold a light's dial** to switch what it turns: brightness, warm to cool white, or the whole rainbow.
 - **Hold a light's key** for colors, whites and brightness, with red, green and blue on the dials.
+- **Home Assistant discovers it** and gets a slider for its brightness, a restart button and a link to its settings.
 - **Change the layout in your browser** at `http://deck.local`. No YAML and no reflashing. OTA updates.
 
 <img src="docs/images/demo.webp" width="600" alt="A Stream Deck + running from a battery pack: a hand turns the red, green and blue dials, then presses the red, green, blue and warm keys">
@@ -108,6 +114,7 @@ Leave the deck unplugged until step 6.
 3. **Home Assistant.** Back on your normal network, open `http://deck.local`
    (or [the board's IP address](#finding-the-ip-address)). The page looks for Home Assistant on your network and fills in its address.
    If it finds nothing, enter Home Assistant's **IP address** (not 'homeassistant.local').
+   - `deck.local` doesn't open? Let Home Assistant take you there: [add the deck](#the-deck-in-home-assistant), then press **Visit** on its device page.
 4. **Access token.** This is how the deck gets into your Home Assistant securely. The same page has a button that opens the right place:
    - Press **Open Home Assistant's Security page**. By hand: your name at the bottom of Home Assistant's left menu, then **Security**.
    - At the very bottom, under **Long-lived access tokens**, press **Create token** and name it after this deck.
@@ -187,25 +194,43 @@ A layout made for a larger deck keeps the keys that don't fit, but doesn't show 
 Under **Settings** you can download the layout as a file and load it again. [examples/demo-layout.json](examples/demo-layout.json) is
 the one in the pictures. It uses the devices of Home Assistant's `demo` integration.
 
-### In Home Assistant
+### The deck in Home Assistant
 
-Home Assistant finds the deck by itself, with nothing to install. Under **Settings**, **Devices & services**, it appears as
-**Stream Deck** in the **Discovered** list. Press **Add**, then **Submit**. It's listed under ESPHome, because the deck
-speaks that protocol, but it isn't an ESPHome device and can't be updated or edited from there.
+This part is optional. It adds the deck to Home Assistant's devices, with nothing to install.
 
-- **Visit** on its device page opens the deck's own page.
-- **Brightness** and **Restart** can be used there and in automations. Brightness goes back to the one in the layout when
-  the deck restarts or you save a layout.
-- **Deck** tells whether the Stream Deck is plugged into the board.
+1. In Home Assistant, open **Settings**, **Devices & services**.
+2. Under **Discovered**, find **Stream Deck** and press **Add**, then **Submit**.
 
-This is optional, and it doesn't replace the access token: the keys and dials still need that.
+<img src="docs/images/home-assistant-discovered.png" width="345" alt="Home Assistant's Discovered list with a card named Stream Deck, ESPHome, and the buttons Ignore and Add">
 
-**The editor in Home Assistant's menu:** go to **Settings**, **Dashboards**, **Add dashboard**, **Webpage**, and enter `http://` followed by
-[the board's IP address](#finding-the-ip-address). This only works while you open Home Assistant itself with `http://` on your home network, because browsers
-don't show an `http://` page inside an `https://` one.
+Its device page then has:
 
-If the deck isn't found, press **Add integration**, choose **ESPHome** and enter the board's IP address. Like the deck's own page, this connection has no
-password, so anyone on your network can use it.
+- **Visit:** opens the deck's own page, where you choose what the keys do.
+- **Brightness:** the deck's own brightness, also for automations, such as dimming it at night. It goes back to the one in the layout when the deck
+  restarts or you save a layout.
+- **Restart:** restarts the board.
+- **Deck:** whether the Stream Deck is plugged into the board.
+
+**You still need the access token** from [the setup](#setting-it-up). The keys and dials use it to control your home, and this doesn't replace it.
+
+The deck is listed under ESPHome because it speaks the same language, but its firmware isn't made with ESPHome. You can't edit or update it from the ESPHome dashboard.
+Use [Updating](#updating) instead.
+
+**Not found?** Press **Add integration**, choose **ESPHome**, and enter [the board's IP address](#finding-the-ip-address). Discovery doesn't
+reach across separate networks, such as a guest network or a VLAN.
+
+**Who can use it:** like the deck's own page, this connection has no password. Anyone on your network can use it.
+
+#### The key editor in Home Assistant's menu
+
+![The deck's key editor inside Home Assistant, opened from the left menu](docs/images/home-assistant-editor.png)
+
+1. Open **Settings**, **Dashboards**, press **Add dashboard** and choose **Webpage**.
+2. Enter `http://` followed by [the board's IP address](#finding-the-ip-address), for example `http://192.168.1.50`. Reserve that address in your router, so that it stays the same.
+3. Give it a name, such as Stream Deck.
+
+This only works while you open Home Assistant itself with an `http://` address at home. Browsers don't show an `http://` page inside an `https://` one,
+so it stays empty through Nabu Casa or another `https://` address.
 
 ### Hidden light shows
 
@@ -247,7 +272,8 @@ On the installer page, leave **Erase device** unticked to keep your settings.
 ## Privacy and security
 
 - Everything stays on your network. The firmware contacts only your Home Assistant.
-- Anyone on your network can open the deck's page and change the layout. It has no password.
+- Anyone on your network can open the deck's page and change the layout. It has no password. The connection that Home Assistant discovers has none either:
+  it can set the deck's brightness and restart the board.
 - The Home Assistant token is stored unencrypted on the board and gives broad access. The page never shows it, but delete it in Home Assistant
   before you sell or give the board away.
 - With a plain `http` address, the token crosses your network unencrypted. Use an `https://` address if that matters to you.
