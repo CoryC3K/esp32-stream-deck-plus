@@ -184,18 +184,21 @@ Jpeg render_key(const KeyLook& k, const proto::Model& m) {
   while (px > least && widest() > room_w) { px -= u; lines = wrap(k.label, px, room_w); }
   const bool icon = !k.icon.empty(), has_value = !k.value.empty(), label = !k.label.empty();
   const float lh = px * 0.95f, block = lh * lines.size();
+  // The deck leans back, and the rim hides the lowest edge of a key from above. So labels, and what is above them, sit a bit high.
+  const float bottom = 107 * u, lift = 6 * u;
   float base;
   if (icon || has_value) {
-    base = 113 * u - block + lh * 0.8f;
-    float room = label ? 113 * u - block : 120 * u;      // space above the label
+    base = bottom - block + lh * 0.8f;
+    const float room = label ? bottom + lift - block : 120 * u;      // space above the label, before it was raised
+    const float mid = label ? room / 2 - lift : room / 2;
     if (has_value) {
       float vp = 34 * u;
       auto v = decode(k.value);
       while (vp > 18 * u && width(v, vp) > room_w) vp -= 2 * u;
-      line(c, v, vp, 60 * u, room / 2 + vp * 0.3f, room_w, k.icon_fg);
+      line(c, v, vp, 60 * u, mid + vp * 0.3f, room_w, k.icon_fg);
     } else if (int cp = icon_codepoint(k.icon)) {
       float size = std::min(room - 8 * u, 76.f * u), s = stbtt_ScaleForPixelHeight(&icon_font, size);
-      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60 * u, room / 2 + 2 * u, k.icon_fg);
+      c.centred(icon_font, stbtt_FindGlyphIndex(&icon_font, cp), s, 60 * u, mid + 2 * u, k.icon_fg);
     }
   } else {
     base = 60 * u - block / 2 + lh * 0.8f;
