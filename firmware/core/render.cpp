@@ -50,7 +50,7 @@ static std::vector<int> decode(const std::string& s) {
 
 namespace {
 struct Canvas {
-  int w, h;
+  int w, h, quality = 90;
   std::vector<uint8_t> px;
   Canvas(int w_, int h_, uint32_t bg) : w(w_), h(h_), px(w_ * h_ * 3) { rect(0, 0, w, h, bg); }
   void rect(int x0, int y0, int x1, int y1, uint32_t c) {
@@ -95,13 +95,92 @@ struct Canvas {
       }
     stbtt_FreeBitmap(bmp, nullptr);
   }
+  // An ellipse with soft edges, turned by `turn` radians. `grow` widens it all around, for outlines.
+  void ellipse(float cx, float cy, float rx, float ry, float turn, uint32_t c, float grow = 0) {
+    rx += grow;
+    ry += grow;
+    const float r = std::max(rx, ry) + 1, co = std::cos(turn), si = std::sin(turn), soft = std::min(rx, ry);
+    for (int y = std::max(0, (int)(cy - r)); y <= std::min(h - 1, (int)(cy + r) + 1); y++)
+      for (int x = std::max(0, (int)(cx - r)); x <= std::min(w - 1, (int)(cx + r) + 1); x++) {
+        const float dx = x + 0.5f - cx, dy = y + 0.5f - cy, a = (dx * co + dy * si) / rx, b = (dy * co - dx * si) / ry;
+        const float in = (1 - std::sqrt(a * a + b * b)) * soft + 0.5f;
+        if (in > 0) put(x, y, c, in >= 1 ? 255 : (int)(in * 255));
+      }
+  }
+  void egg(float cx, float cy, float size, float turn, int style) {       // style -1: only its shape, for a place that is still empty
+    static constexpr uint32_t colors[EGG_STYLES][3] = {{0xFF9EC4, 0xFFF3B0, 0xFFFFFF}, {0x8FD3FF, 0xFFFFFF, 0xFFE066}, {0xFFE066, 0xFF7FAE, 0x7FD88F},
+                                                       {0xC6A4FF, 0xFFF3B0, 0x8FD3FF}, {0x8FE3B0, 0xFFFFFF, 0xFF9EC4}, {0xFFB37A, 0xFFFFFF, 0xC6A4FF}};
+    const float co = std::cos(turn), si = std::sin(turn), r = 33 * size;
+    for (int y = std::max(0, (int)(cy - r)); y <= std::min(h - 1, (int)(cy + r) + 1); y++)
+      for (int x = std::max(0, (int)(cx - r)); x <= std::min(w - 1, (int)(cx + r) + 1); x++) {
+        const float dx = (x + 0.5f - cx) / size, dy = (y + 0.5f - cy) / size, a = dx * co + dy * si, b = dy * co - dx * si;
+        const float wide = a / (1 + 0.006f * b), in = (1 - std::sqrt(wide * wide / 529 + b * b / 900)) * 23 * size;    // 46 x 60, wider below
+        if (in <= -2) continue;
+        if (style < 0) { if (in > 0) put(x, y, 0x3D6B48, in >= 1 ? 255 : (int)(in * 255)); continue; }
+        const uint32_t* c = colors[style % EGG_STYLES];
+        uint32_t col = c[0];
+        const float zig = std::abs(a - 12 * std::floor(a / 12) - 6), wave = 3 * std::sin(a * 0.35f);
+        switch (style % EGG_STYLES) {
+          case 0: if (std::abs(b) < 5) col = c[2]; else if (std::abs(b) < 12) col = c[1]; break;
+          case 1: case 5: {                       // dots, every other row moved
+            const int row = std::floor((b + 40) / 12);
+            const float u = a + 42 + (row % 2) * 6, v = b + 40 - row * 12 - 6, h = u - 12 * std::floor(u / 12) - 6;
+            if (h * h + v * v < 11) col = c[1 + row % 2];
+            break;
+          }
+          case 2: if (std::abs(b + zig - 3) < 3.5f) col = c[1]; else if (std::abs(b + zig - 16) < 3 || std::abs(b + zig + 11) < 3) col = c[2]; break;
+          case 3: if (std::abs(b + wave) < 4.5f) col = c[1]; else if (std::abs(std::abs(b + wave) - 13) < 3) col = c[2]; break;
+          case 4: if (std::abs(std::abs(b) - 9) < 2.5f) col = c[1]; else if (std::abs(b) < 6.5f && zig * zig + b * b < 16) col = c[2]; break;
+        }
+        put(x, y, 0x1A1420, in >= -1 ? 255 : (int)((in + 2) * 255));       // a dark rim, so it stands out on any key
+        if (in > 0) put(x, y, col, in >= 1 ? 255 : (int)(in * 255));
+        const float sx = dx + 8, sy = dy + 12, shine = 1 - (sx * sx + sy * sy) / 60;
+        if (shine > 0 && in > 1) put(x, y, 0xFFFFFF, 170 * shine);
+      }
+  }
+  void bunny(const Sprite& s, float u) {
+    struct Part { float x, y, rx, ry, turn; uint32_t color; };
+    const bool sits = s.pose < 0;
+    const float air = sits ? 0 : std::sin(3.14159f * s.pose), lift = 20 * air, lean = sits ? 0 : 0.32f * std::cos(3.14159f * s.pose);
+    const float ears = s.pose == -2 ? -0.75f : sits ? -0.08f : -0.45f - 0.35f * air;       // they trail behind
+    static constexpr uint32_t FUR = 0xF7F1EA, SHADE = 0xD9CCC2, PINK = 0xFF9EB5, DARK = 0x2A2024;
+    const float hx = 16 + 4 * air, hy = -39 + 8 * air;                // head
+    auto ear = [&](float at, float turn, uint32_t c, float rx, float ry) {
+      return Part{hx + at + 24 * std::sin(turn), hy - 6 - 20 * std::cos(turn), rx, ry, turn, c};
+    };
+    const Part parts[] = {
+      ear(0, ears - 0.16f, SHADE, 5, 17),
+      {-27, -18, 7, 7, 0, 0xFFFFFF},                                  // tail
+      {14 + 9 * air, -5 - 2 * air, 7, 4, -0.5f * air, SHADE},         // front paw
+      {-5, -21, 22 + 3 * air, 17 - 3 * air, -0.2f, FUR},
+      {-11 - 4 * air, -12, 13, 10, 0.3f * air, SHADE},                // hind leg
+      {-6 - 16 * air, -4 + 2 * air, 12, 4, 0.55f * air, FUR},         // and its foot
+      ear(-5, ears, FUR, 5.5f, 18), ear(-5, ears, PINK, 2.5f, 13),
+      {hx, hy, 14, 12, 0.1f, FUR},
+      {hx + 5, hy + 4, 4, 2.5f, 0, 0xFFD3DC},
+      {hx + 6, hy - 3, 2.3f, 3, 0, DARK}, {hx + 13, hy + 1, 2.2f, 1.8f, 0, PINK},
+    };
+    const float dir = s.style ? -1 : 1, co = std::cos(lean), si = std::sin(lean), k = s.size * u;
+    auto draw = [&](const Part& p, uint32_t c, float grow) {
+      const float y = p.y + 18, x = p.x * co + y * si;                // leans around its middle
+      ellipse(s.x * u + dir * x * k, s.y * u + (y * co - p.x * si - 18 - lift) * k, p.rx * k, p.ry * k, dir * (p.turn - lean), c, grow);
+    };
+    for (auto& p : parts) if (p.color != PINK && p.color != DARK) draw(p, 0x1A1420, 2 * u);
+    for (auto& p : parts) draw(p, p.color, 0);
+  }
+  void sprites(const Sprites& all, float u) {
+    if (!all.empty()) quality = 62;       // gone in a moment, and smaller pictures make it move more smoothly
+    for (auto& s : all)
+      if (s.kind == Sprite::Bunny) bunny(s, u);
+      else egg(s.x * u, s.y * u, s.size * u, s.pose, s.style);
+  }
   Jpeg jpeg() const {
     Jpeg out;
     out.reserve(w * h / 3);
     stbi_write_jpg_to_func([](void* ctx, void* d, int n) {
       auto* o = (Jpeg*)ctx;
       o->insert(o->end(), (uint8_t*)d, (uint8_t*)d + n);
-    }, &out, w, h, 3, px.data(), 90);
+    }, &out, w, h, 3, px.data(), quality);
     return out;
   }
   // Uncompressed, blue first. rows(y, x) says which pixel comes next, in the order it is sent.
@@ -173,7 +252,7 @@ std::vector<std::vector<int>> wrap(const std::string& s, float px, float max_w) 
 }  // namespace
 
 // Keys are laid out on 120 x 120 units, whatever their size in pixels.
-Jpeg render_key(const KeyLook& k, const proto::Model& m) {
+Jpeg render_key(const KeyLook& k, const proto::Model& m, const Sprites& sprites) {
   const float u = m.px / 120.f;
   // Letters below about 12 pixels are hard to read, so small keys get larger ones and less room for the icon.
   const float most = (m.px < 90 ? 24 : 22) * u, least = (m.px < 90 ? 19 : 17) * u, room_w = 112 * u;
@@ -205,6 +284,7 @@ Jpeg render_key(const KeyLook& k, const proto::Model& m) {
   }
   if (label)
     for (size_t i = 0; i < lines.size(); i++) line(c, lines[i], px, 60 * u, base + lh * i, 114 * u, k.fg);
+  c.sprites(sprites, u);
   return c.encode(m);
 }
 
@@ -327,7 +407,7 @@ uint32_t white_rgb(int p) {
   return r;
 }
 
-Jpeg render_dial(const DialLook& d) {
+Jpeg render_dial(const DialLook& d, const Sprites& sprites) {
   Canvas c(200, 100, 0);
   if (!d.label.empty()) {
     float px = 25;
@@ -351,11 +431,12 @@ Jpeg render_dial(const DialLook& d) {
       c.rect(24, 80, 24 + 152 * std::min(d.percent, 100) / 100, 87, d.fg);
     }
   }
+  c.sprites(sprites, 1);
   return c.jpeg();
 }
 
 // Embers rise from a warm glow while the heat runs, snow falls through a cold one while it cools.
-Jpeg render_climate(const ClimateLook& d) {
+Jpeg render_climate(const ClimateLook& d, const Sprites& sprites) {
   Canvas c(200, 100, 0);
   if (d.flow) {
     const bool heat = d.flow > 0;
@@ -397,6 +478,44 @@ Jpeg render_climate(const ClimateLook& d) {
           const int x = at(d.set_at) + u, y = 88 + v;
           c.put(x, y, u * u + v * v <= 20 ? d.color : 0x000000, 255);
         }
+  c.sprites(sprites, 1);
+  return c.jpeg();
+}
+
+// ---- the egg hunt
+static constexpr uint32_t MEADOW = 0x1F5B2C;
+static void grass(Canvas& c, float u, int from, uint32_t light, uint32_t dark) {   // blades that reach up to about `from`
+  c.rect(0, std::lround((from + 26) * u), c.w, c.h, dark);
+  for (int i = 0; i * 9 * u < c.w; i++) {
+    const int tall = i * 7 % 5 * 4;
+    const float x = (i * 9 + 4) * u, top = (from + tall) * u, lean = (i * 5 % 7 - 3) * u;
+    for (int y = top; y < c.h; y++) {
+      const float t = std::min(1.f, (y - top) / (40 * u)), half = 0.6f + 5 * u * t, mid = x + lean * (1 - t);
+      c.rect(std::lround(mid - half), y, std::lround(mid + half), y + 1, i % 2 ? light : dark);
+    }
+  }
+}
+Jpeg render_hunt(const EggHunt::Look& l, const proto::Model& m) {
+  const float u = m.px / 120.f;
+  const bool caught = l.tile == EggHunt::Caught;
+  Canvas c(m.px, m.px, caught ? 0xFFD84A : MEADOW);
+  if (caught) {
+    for (int i = 0; i < 8; i++) {                // sparkles around it
+      const float a = i * 0.785f + 0.4f;
+      c.ellipse((60 + 49 * std::cos(a)) * u, (60 + 49 * std::sin(a)) * u, 7 * u, 2.5f * u, a, 0xFFFFFF);
+    }
+    c.egg(60 * u, 60 * u, 1.25f * u, 0.2f, l.style);
+  } else {
+    if (l.tile == EggHunt::Egg) c.egg(60 * u, 52 * u, 1.3f * u, -0.12f, l.style);
+    grass(c, u, 66, 0x4FB04A, 0x2F8038);
+    if (l.tile == EggHunt::Nothing) line(c, decode("Nope"), 30 * u, 60 * u, 46 * u, 112 * u, 0xFFFFFF);
+  }
+  return c.encode(m);
+}
+Jpeg render_basket(const int* styles, int count) {
+  Canvas c(200, 100, MEADOW);
+  for (int i = 0; i < count; i++) c.egg(200 * (i + 0.5f) / count, 48, 1.05f, 0, styles[i]);
+  grass(c, 1, 74, 0x4FB04A, 0x2F8038);
   return c.jpeg();
 }
 

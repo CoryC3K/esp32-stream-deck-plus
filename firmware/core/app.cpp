@@ -11,6 +11,10 @@ static constexpr int COLOR_STEP = 5;          // of 255, per click
 static constexpr uint32_t NAME_MS = 1500;     // how long a dial shows the name of its new mode
 static constexpr int TEMP_STEP = 50;          // kelvin per step
 static constexpr int HUE_STEP = 2;            // degrees per step, so 6 at the usual step of 3
+static constexpr uint32_t QUIET = 4000;       // no visitor until the deck was left alone for this long
+static constexpr uint32_t VISIT_FRAME = 90;
+static constexpr int USB_BYTES = 45;          // per ms that a visitor may use, of the 64 that fit through
+static constexpr uint32_t HUNT_INTRO = 2600, HUNT_AFTER = 1500;   // after: a press for an egg that is gone must not switch anything
 static constexpr uint32_t REPEAT_AFTER = 500, REPEAT = 200;   // an adjust key that is held down
 static constexpr uint64_t DIAL0 = 1ull << proto::MAX_KEYS, ALL_DIALS = DIAL0 * 0xF, STRIP = DIAL0 << proto::DIALS;
 static constexpr int HUES[] = {0, 30, 60, 120, 180, 240, 280, 320};   // steps of the Color key
@@ -81,6 +85,9 @@ void App::set_layout(Layout l) {
   hues_.clear();
   temps_.clear();
   show_.stop();
+  hunt_.end();
+  visits_ = 0;
+  visit_at_ = now_ + QUIET;
   brightness_ = layout_.brightness;
   asleep_ = switched_off_ = false;
   last_input_ = now_;
@@ -91,6 +98,7 @@ void App::set_layout(Layout l) {
 void App::deck_attached(const proto::Model& m) {
   corners_ = corners_at_ = 0;
   info_ = false;
+  hunt_.end();
   if (&m != model_) {
     model_ = &m;
     overlay_.clear();                        // it was laid out for the other deck
@@ -102,6 +110,7 @@ void App::deck_attached(const proto::Model& m) {
   redraw();
 }
 void App::redraw() {
+  end_visit();
   named_ = -1;
   view_++;
   boot_shown_.clear();
@@ -232,17 +241,18 @@ void App::ha_disconnected() {
   if (ha_ == Ha::BadToken) return;
   if (ha_ == Ha::Ready || !offline_since_) offline_since_ = now_ ? now_ : 1;
   ha_ = Ha::Offline;
-  id_ = sub_ = sub_members_ = 0;
+  id_ = sub_ = sub_members_ = date_sub_ = 0;
   suggest_.lost();
 }
 void App::subscribe() {
-  for (int* s : {&sub_, &sub_members_})
+  for (int* s : {&sub_, &sub_members_, &date_sub_})
     if (*s) {
       out_.send("{\"id\":" + std::to_string(++id_) + ",\"type\":\"unsubscribe_events\",\"subscription\":" + std::to_string(*s) + "}");
       *s = 0;
     }
   ents_.clear();
   got_states_ = false;
+  if (layout_.theme == Theme::Auto) subscribe_date();
   auto list = layout_entities(layout_);
   if (list.empty()) return;   // an empty list would subscribe to everything
   sub_ = subscribe_to(list);
@@ -275,7 +285,7 @@ void App::ha_text(const char* json, size_t len) {
   } else if (type == "auth_ok") {
     ha_ = Ha::Ready;
     offline_since_ = 0;
-    id_ = sub_ = sub_members_ = 0;
+    id_ = sub_ = sub_members_ = date_sub_ = 0;
     if (offline_shown_) { offline_shown_ = false; dirty_ |= STRIP | ALL_DIALS; }
     subscribe();
   } else if (type == "auth_invalid") {
@@ -290,6 +300,8 @@ void App::ha_text(const char* json, size_t len) {
     const bool failed = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(r, "success"));
     if (cJSON_IsNumber(id) && suggest_.result(id->valueint, !failed, cJSON_GetObjectItemCaseSensitive(r, "result"))) {
       // Not something the person did, so no message if it failed.
+    } else if (failed && cJSON_IsNumber(id) && id->valueint && id->valueint == date_sub_) {
+      out_.log("Home Assistant does not say what day it is, so no holiday theme");
     } else if (failed) {
       const cJSON* m = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "error"), "message");
       const std::string msg = cJSON_IsString(m) ? m->valuestring : "unknown error";
@@ -297,6 +309,9 @@ void App::ha_text(const char* json, size_t len) {
       toast("That didn't work", msg, 4000);
     }
   } else if (type == "event" && cJSON_IsNumber(id) && suggest_.event(id->valueint, cJSON_GetObjectItemCaseSensitive(r, "event"))) {
+  } else if (type == "event" && cJSON_IsNumber(id) && id->valueint && id->valueint == date_sub_) {
+    const cJSON* d = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "event"), "result");
+    if (cJSON_IsString(d)) date_changed(d->valuestring);
   } else if (type == "event" && cJSON_IsNumber(id) && id->valueint && (id->valueint == sub_ || id->valueint == sub_members_)) {
     const cJSON* ev = cJSON_GetObjectItemCaseSensitive(r, "event");
     const cJSON* c;
@@ -446,7 +461,7 @@ void App::note_look(const std::string& id) {
     return;
   }
 }
-void App::start_show(bool storm) {
+void App::start_show(LightShow::Kind kind) {
   std::map<std::string, LightShow::Before> lamps;
   auto add = [&](const std::string& id) {
     const Entity* e = find(id);
@@ -459,7 +474,106 @@ void App::start_show(bool storm) {
   };
   for (auto& g : layout_.shows.groups) if (const Entity* e = find(g)) for (auto& m : e->members) add(m);
   for (auto& l : layout_.shows.lights) add(l);
-  show_.start(storm, std::move(lamps), now_);
+  show_.start(kind, std::move(lamps), now_);
+}
+
+// ---------------------------------------------------------------- holiday themes
+
+// Home Assistant knows the date where it is, so the deck needs no clock and no time server. It answers now and after every midnight.
+void App::subscribe_date() {
+  date_sub_ = ++id_;
+  out_.send("{\"id\":" + std::to_string(date_sub_) + R"(,"type":"render_template","template":"day {{ now().strftime('%Y-%m-%d') }}"})");
+}
+void App::date_changed(const std::string& s) {
+  int y, m, d;
+  if (sscanf(s.c_str(), "day %d-%d-%d", &y, &m, &d) != 3 || y < 2000 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31) return;
+  const Theme was = season_;
+  season_ = theme_on(y, m, d);
+  if (season_ != was) { visits_ = 0; visit_at_ = now_ + QUIET; }
+}
+// The first two come soon, so that someone who just chose a theme sees what it does.
+void App::plan_visit(uint32_t now) {
+  visits_++;
+  visit_at_ = now + (visits_ < 2 ? 8000 : rnd_(6 * 60, 18 * 60) * 1000);
+}
+void App::end_visit() {
+  if (visit_.kind() == Visit::None) return;
+  const int first = visit_.kind() == Visit::Bunny ? proto::MAX_KEYS : 0;
+  for (int i = 0; i < proto::MAX_KEYS; i++)
+    if (!shown_[i].empty()) {
+      shown_[i].clear();
+      dirty_ |= 1ull << (first + i);
+    }
+  visit_.end();
+  plan_visit(now_);
+}
+bool App::draw_visit(uint32_t now) {
+  if (visit_.kind() == Visit::None) {
+    // Pictures for the older decks are ten times as large, too much to move anything.
+    if (theme() == Theme::None || model_->bmp() || (int32_t)(now - visit_at_) < 0 || now - last_input_ < QUIET || dark() || ha_ != Ha::Ready || show_.running()) return false;
+    rnd_.seed(now);
+    visit_.start(model_->dials && visits_ % 2 == 0 ? Visit::Bunny : Visit::Eggs, *model_, now, rnd_);
+    visit_frame_ = now - VISIT_FRAME;
+    visit_bytes_ = 0;
+  }
+  // No faster than USB can carry it, so a key or dial that changes never has to queue behind a visitor.
+  if (now - visit_frame_ < std::max<uint32_t>(VISIT_FRAME, visit_bytes_ / USB_BYTES)) return false;
+  if (visit_.over(now)) { end_visit(); return dirty_; }
+  visit_frame_ = now;
+  visit_bytes_ = 0;
+  const bool bunny = visit_.kind() == Visit::Bunny;
+  for (int i = 0; i < (bunny ? model_->dials : model_->keys()); i++) {
+    Sprites s = bunny ? visit_.on_dial(i, now) : visit_.on_key(i, now);
+    if (s == shown_[i]) continue;
+    shown_[i] = std::move(s);
+    dirty_ |= (bunny ? DIAL0 : 1ull) << i;
+  }
+  return dirty_;
+}
+
+void App::start_hunt(uint32_t now) {
+  end_visit();
+  rnd_.seed(now);
+  hunt_.start(model_->keys(), now, model_->dials ? HUNT_INTRO : 1200, rnd_);
+  hunt_shown_.assign(model_->keys(), {EggHunt::Nothing, -1});
+  basket_shown_ = -1;
+  hunt_at_ = now;
+}
+bool App::draw_hunt(uint32_t now) {
+  hunt_.tick(now);
+  if (hunt_.finished()) {
+    const int n = hunt_.found();
+    hunt_.end();
+    hunt_over_ = now | 1;
+    redraw();
+    toast(n ? "You found " + std::to_string(n) + " of " + std::to_string(EggHunt::EGGS) + " eggs!" : "The bunny kept all the eggs",
+          !n ? "" : n == EggHunt::EGGS ? "Every single one. Happy Easter!" : "Happy Easter!", 6000);
+    if (n && ha_ == Ha::Ready) start_show(LightShow::Kind::Pastel);
+    return true;
+  }
+  // Keys first, as an egg doesn't wait.
+  for (int i = 0; i < model_->keys(); i++)
+    if (const auto l = hunt_.at(i); !(l == hunt_shown_[i])) {
+      hunt_shown_[i] = l;
+      out_.key(i, render_hunt(l, *model_));
+      return true;
+    }
+  if (!model_->dials) return false;
+  if (now - hunt_at_ < HUNT_INTRO - 400) {
+    if (basket_shown_ == -1) out_.strip(0, 800, render_notice("Egg hunt!", "Press the eggs before they hide"));
+    basket_shown_ = -2;
+    return false;
+  }
+  // The basket: three eggs above every dial. After the message all four parts are new, later only the one with the new egg.
+  static constexpr int EACH = EggHunt::EGGS / proto::DIALS;
+  const int next = basket_shown_ < 0 ? -2 - basket_shown_ : basket_shown_ < hunt_.found() ? basket_shown_ / EACH : -1;
+  if (next < 0) return false;
+  int styles[EACH];
+  for (int i = 0; i < EACH; i++) styles[i] = hunt_.basket(next * EACH + i);
+  out_.strip(next * 200, 200, render_basket(styles, EACH));
+  if (basket_shown_ >= 0) basket_shown_++;
+  else if (--basket_shown_ == -2 - proto::DIALS) basket_shown_ = 0;
+  return true;
 }
 
 // ---------------------------------------------------------------- input
@@ -551,6 +665,18 @@ void App::input(const proto::Event& e, uint32_t now) {
     else if (e.type == E::KeyUp) press_[e.index] = {};
     return;
   }
+  if (hunt_.running()) {                     // keys catch eggs, anything else ends it
+    if (e.type == E::KeyDown) {
+      press_[e.index] = {true, true, now, view_};
+      hunt_.press(e.index, now);
+    } else if (e.type == E::KeyUp) press_[e.index] = {};
+    else if (e.type != E::DialUp) { hunt_.end(); redraw(); }
+    return;
+  }
+  if (hunt_over_ && (int32_t)(now - hunt_over_) >= (int32_t)HUNT_AFTER) hunt_over_ = 0;
+  if (hunt_over_ && e.type == E::KeyDown) { press_[e.index] = {true, true, now, view_}; return; }
+  if (e.type == E::Tap && visit_.hit(e.x, now)) { start_hunt(now); return; }   // caught the bunny
+  end_visit();
   if (booting_) {                            // nothing works yet, and the screen says why
     if (e.type == E::KeyUp) press_[e.index] = {};
     else if (e.type == E::KeyDown) press_[e.index] = {true, true, now, view_};
@@ -572,10 +698,11 @@ void App::input(const proto::Event& e, uint32_t now) {
           p.on_release = true;
           break;
         }
-        if ((e.index == s.colors || e.index == s.storm) && press_[s.hold].down && press_[s.hold].view == view_) {
+        if ((e.index == s.colors || e.index == s.storm || e.index == s.eggs) && press_[s.hold].down && press_[s.hold].view == view_) {
           p.done = press_[s.hold].done = true;
           corners_at_ = 0;
-          start_show(e.index == s.storm);
+          if (e.index == s.eggs) start_hunt(now);
+          else start_show(e.index == s.storm ? LightShow::Kind::Storm : LightShow::Kind::Colors);
           break;
         }
       }
@@ -1157,6 +1284,7 @@ bool App::tick(uint32_t now) {
   }
 
   if (info_) return draw_info(now);
+  if (hunt_.running()) return draw_hunt(now);
   if (booting_) {
     if (ha_ != Ha::Ready || (sub_ && !got_states_)) return boot(now);
     booting_ = false;
@@ -1175,6 +1303,8 @@ bool App::tick(uint32_t now) {
   else if (!notice_.empty()) { title = notice_; detail = notice_detail_; }
   else if (offline_shown_ && ha_ == Ha::BadToken) { title = "Home Assistant rejected the token"; detail = "Enter a new one in the deck's web page"; }
   else if (offline_shown_) { title = "Can't reach Home Assistant"; detail = "Still trying"; }
+  if (!title.empty()) end_visit();           // a message needs the strip
+  else if (!dirty_) draw_visit(now);
   if (!model_->dials) return tick_keys(now, title, detail);
   if (!title.empty()) {
     if (dirty_ & STRIP) {
@@ -1191,13 +1321,17 @@ bool App::tick(uint32_t now) {
       dirty_ &= ~(DIAL0 << i);
       const Dial& d = page().dials[i];
       const bool climate = domain(d.entity) == "climate" && usable(find(d.entity));
-      out_.strip(i * 200, 200, climate ? render_climate(climate_look(d)) : render_dial(named(i)));
+      Jpeg j = climate ? render_climate(climate_look(d), on_dial(i)) : render_dial(named(i), on_dial(i));
+      visit_bytes_ += j.size();
+      out_.strip(i * 200, 200, std::move(j));
       return dirty_;
     }
   for (int i = 0; i < model_->keys(); i++)
     if (dirty_ >> i & 1) {
       dirty_ &= ~(1ull << i);
-      out_.key(i, render_key(look(key_at(i), i), *model_));
+      Jpeg j = render_key(look(key_at(i), i), *model_, on_key(i));
+      visit_bytes_ += j.size();
+      out_.key(i, std::move(j));
       return dirty_;
     }
   return false;
@@ -1227,7 +1361,11 @@ bool App::tick_keys(uint32_t now, const std::string& title, const std::string& d
       dirty_ &= ~(1ull << i);
       if (cover) out_.key(i, render_message(message_, i, *model_));
       else if (toast && i == toast_key_) out_.key(i, render_message(fit_message(title, "", 1), 0, *model_, 0x6B1512));
-      else out_.key(i, render_key(look(key_at(i), i), *model_));
+      else {
+        Jpeg j = render_key(look(key_at(i), i), *model_, on_key(i));
+        visit_bytes_ += j.size();
+        out_.key(i, std::move(j));
+      }
       return dirty_;
     }
   return false;
@@ -1250,6 +1388,8 @@ void App::open_info(uint32_t now) {
   corners_at_ = 0;
   if (info_) return;
   info_ = true;
+  hunt_.end();
+  end_visit();
   info_tiles_.clear();
   info_title_.clear();
   fill_info();

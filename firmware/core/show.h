@@ -16,9 +16,10 @@ class LightShow {
     std::function<int(const std::string& action, const Lamps&, const std::string& data)> call;   // returns its id
     std::function<int(const std::string& lamp)> state;   // 1 on, 0 off, -1 not known right now
   };
+  enum class Kind : uint8_t { Colors, Storm, Pastel };
   explicit LightShow(Hooks h) : hooks_(std::move(h)) {}
 
-  void start(bool storm, std::map<std::string, Before> lamps, uint32_t now);
+  void start(Kind kind, std::map<std::string, Before> lamps, uint32_t now);
   void stop();                                // the lamps are still put back
   void lost();                                // connection gone: restore() once it is back
   void restore();
@@ -40,6 +41,7 @@ class LightShow {
   const std::string& pick(const Lamps& l) { return l[rnd(0, l.size() - 1)]; }
   void colors(const Lamps& all);
   void storm(const Lamps& all);
+  void pastel(const Lamps& all);
   bool busy(const Lamps& l) const;
   bool switched_off(const std::string& lamp);
 

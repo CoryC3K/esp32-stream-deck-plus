@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "holiday.h"
 #include "proto.h"
 
 struct Key {
@@ -30,7 +31,7 @@ struct Page {
 // Hidden light shows: on the first page, hold one key and press another.
 struct Shows {
   bool given = false;                 // the layout says something about them, even if that is "none"
-  int hold = -1, colors = -1, storm = -1;   // key index, -1 = none
+  int hold = -1, colors = -1, storm = -1, eggs = -1;   // key index, -1 = none
   std::vector<std::string> lights;
   std::vector<std::string> groups;    // stand for their members, if Home Assistant lists those
 };
@@ -39,6 +40,7 @@ struct Layout {
   int idle_minutes = 0;               // 0 = never dim
   int idle_brightness = 0;
   bool wifi_save = false;             // let Wi-Fi nap between beacons (for battery use)
+  Theme theme = Theme::None;
   std::vector<Page> pages;
   Shows shows;
 };

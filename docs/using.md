@@ -62,3 +62,23 @@ They are off until you set them up. [Download your layout file](editing.md#keep-
 `hold`, `colors` and `storm` are key numbers on the first page, counted from 1 at the top left. Hold the first and press one of the others for random colors
 (20 seconds) or a haunted house storm (about 50 seconds). `lights` are the color lamps that take part, and `groups` stand for their members.
 Any key or dial stops the show, and the lamps go back to how they were.
+
+## Holiday themes
+
+In the editor, open **Settings** and choose a **Holiday theme**. Easter is the first one: now and then a bunny hops across the touch strip, or
+painted eggs fall over the keys.
+
+- **Holidays, when they are near** follows the date in Home Assistant. Easter runs from two weeks before until Easter Monday.
+- **Easter, all the time** starts right away. After you save, the bunny comes within seconds and the eggs follow. Later they come every 6 to 18 minutes.
+- **They stay out of the way.** The first touch clears them and does what it always does. They don't come while the screen is off or a message is showing.
+- Decks without a touch strip get the eggs only. The Mini and the first Stream Deck get neither, as their pictures take too long to send.
+
+### Secret egg hunt
+
+Eggs look out of the grass on the keys, one at a time. Press them before they hide. There are twelve, and they get quicker. A dial, or the touch strip, ends the game.
+
+- **Tap the bunny** while it crosses the strip, or
+- pick two keys for it under **Holiday theme**. On the first page, hold one and press the other. This works all year, on every deck.
+
+If you set up [hidden light shows](#hidden-light-shows), their lamps then fade softly through Easter colors for 20 seconds and go back to how they were.
+In the layout file the second key is `"eggs"` in `"shows"`, next to `"colors"` and `"storm"`.

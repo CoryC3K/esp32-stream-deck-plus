@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "holiday.h"
 #include "proto.h"
 
 using Jpeg = std::vector<uint8_t>;   // for the older decks it holds a BMP
@@ -47,9 +48,12 @@ struct BootStep {
 // Fonts must stay in memory. icons is the sorted "name HEX\n" table.
 bool has_icon(const std::string& name);
 bool render_init(const uint8_t* text_ttf, const uint8_t* icon_ttf, const char* icons, size_t icons_len);
-Jpeg render_key(const KeyLook&, const proto::Model&);
-Jpeg render_dial(const DialLook&);                  // 200x100
-Jpeg render_climate(const ClimateLook&);            // 200x100
+// Sprites go on top of everything else.
+Jpeg render_key(const KeyLook&, const proto::Model&, const Sprites& = {});
+Jpeg render_dial(const DialLook&, const Sprites& = {});         // 200x100
+Jpeg render_climate(const ClimateLook&, const Sprites& = {});   // 200x100
+Jpeg render_hunt(const EggHunt::Look&, const proto::Model&);
+Jpeg render_basket(const int* styles, int count);               // 200x100, -1 = this egg is still missing
 Jpeg render_info(const InfoLook&, const proto::Model&);
 Jpeg render_boot_step(const BootStep&, unsigned frame, const proto::Model&);
 // One wave runs through `count` keys. progress is 0 to 1.

@@ -255,6 +255,15 @@ function pagePanel(){
     el("p",{className:"hint"},"The first page is the one shown at startup."))}
 
 // ---- settings
+function themePanel(){
+  const t=el("select",{},el("option",{value:""},"None"),el("option",{value:"auto"},"Holidays, when they are near"),el("option",{value:"easter"},"Easter, all the time"));
+  t.value=L.theme||"";t.onchange=()=>{if(t.value)L.theme=t.value;else delete L.theme;changed()};
+  const p=L.pages[0],names=p.keys.slice(0,KEYS()).map((k,i)=>"Key "+(i+1)+(k?": "+(lookKey(k).label||k.type):"")),s=()=>L.shows||{};
+  const key=(label,k,none)=>{const e=el("select",{},el("option",{value:0},none),...names.map((n,i)=>el("option",{value:i+1},n)));e.value=s()[k]||0;
+    e.onchange=()=>{L.shows={...s(),[k]:+e.value};hint();changed()};return el("label",{},label,e)};
+  const h=el("p",{className:"hint"}),hint=()=>{const{hold:a,eggs:b}=s();h.textContent=a&&b&&a===b?"Pick two different keys.":b&&[s().colors,s().storm].includes(b)?"That key already starts a hidden light show. Pick another one.":a&&b?"On the first page, hold the first key and press the second. It works all year.":"A small game: catch the eggs before they hide. Pick two keys on the first page to start it with."};hint();
+  return el("div",{className:"panel"},el("h2",{},"Holiday theme"),el("label",{},"Theme",t),el("p",{className:"hint"},(M().dials?"For Easter, a bunny hops across the touch strip and eggs fall over the keys":"For Easter, eggs fall over the keys")+", a few times an hour. They are gone as soon as you touch the deck."+(M().dials?" Tap the bunny to start the egg hunt.":"")+" Holidays follow the date in Home Assistant: for Easter, from two weeks before until Easter Monday."),
+    key("Secret egg hunt: hold","hold","Off"),key("and press","eggs","Off"),h)}
 function settingsView(){
   const num=(label,k,min,max,unit)=>{const v=el("span"),r=el("input",{type:"range",min,max,value:L[k]??0}),f=()=>v.textContent=unit(+r.value);f();r.oninput=()=>{L[k]=+r.value;f();changed()};return el("label",{},label+": ",v,r)};
   const ps=el("input",{type:"checkbox",checked:!!L.wifi_save});ps.onchange=()=>{L.wifi_save=ps.checked;changed()};
@@ -266,6 +275,7 @@ function settingsView(){
   $("#main").replaceChildren(el("div",{},el("div",{className:"row",style:"margin:0 0 14px"},el("button",{onclick:()=>{view="deck";show()}},"Back to the deck")),
     el("div",{className:"panel"},el("h2",{},"Screen and power"),num("Brightness","brightness",5,100,v=>v+"%"),num("Dim when unused for","idle_minutes",0,120,v=>v?v+" min":"never"),num("Dimmed brightness","idle_brightness",0,50,v=>v?v+"%":"off"),
       el("p",{className:"hint"},"When the screen is off, the first touch only wakes it."),el("label",{className:"check"},ps,"Save Wi-Fi power (a little slower, for battery use)")),
+    themePanel(),
     haForm(),
     el("div",{className:"panel"},el("h2",{},"Layout file"),el("p",{className:"hint"},"Keep a copy before big changes."),el("div",{className:"row"},el("button",{onclick:()=>{const a=el("a",{href:URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:"application/json"})),download:"streamdeck-layout.json"});a.click()}},"Download"),el("button",{onclick:()=>imp.click()},"Load a file"),imp)),
     el("div",{className:"panel"},el("h2",{},"Firmware"),el("p",{className:"hint"},"Version "+S.version+" at "+S.ip+", signal "+S.rssi+" dBm. "+S.deck_text+"."),file,el("div",{className:"row"},up)),

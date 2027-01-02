@@ -69,11 +69,13 @@ std::string parse_layout(const char* json, Layout& out) {
   l.idle_brightness = num(r, "idle_brightness", 0, 0, 100);
   l.wifi_save = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "wifi_save"));
   std::string err;
+  if (!parse_theme(str(r, "theme"), l.theme)) err = "There is no theme \"" + str(r, "theme") + "\".";
   if (const cJSON* s = cJSON_GetObjectItemCaseSensitive(r, "shows")) {
     l.shows.given = true;
     l.shows.hold = num(s, "hold", 0, 0, proto::MAX_KEYS) - 1;       // counted from 1, like in the editor
     l.shows.colors = num(s, "colors", 0, 0, proto::MAX_KEYS) - 1;
     l.shows.storm = num(s, "storm", 0, 0, proto::MAX_KEYS) - 1;
+    l.shows.eggs = num(s, "eggs", 0, 0, proto::MAX_KEYS) - 1;
     for (auto [name, list] : {std::pair{"lights", &l.shows.lights}, {"groups", &l.shows.groups}}) {
       const cJSON* t;
       cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(s, name)) {

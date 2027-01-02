@@ -68,3 +68,6 @@ int sim_key_page(uint8_t* o, int k, const uint8_t* j, size_t n, unsigned p) { re
 int sim_strip_page(uint8_t* o, int x, int w, const uint8_t* j, size_t n, unsigned p) { return proto::strip_page(o, x, w, j, n, p); }
 int sim_pipes(uint8_t* c, size_t n, int* r, int first) { proto::Pipes p; bool ok = proto::find_pipes(c, n, p, first); r[0] = p.iface; r[1] = p.in; r[2] = p.out; r[3] = p.in_mps; r[4] = p.out_mps; return ok; }
 }
+// Days since 1970, and whether the Easter theme is on that day.
+extern "C" int sim_easter(int y) { return easter(y); }
+extern "C" int sim_theme_on(int y, int m, int d) { return theme_on(y, m, d) == Theme::Easter; }
