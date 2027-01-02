@@ -71,3 +71,4 @@ int sim_pipes(uint8_t* c, size_t n, int* r, int first) { proto::Pipes p; bool ok
 // Days since 1970, and whether the Easter theme is on that day.
 extern "C" int sim_easter(int y) { return easter(y); }
 extern "C" int sim_theme_on(int y, int m, int d) { return theme_on(y, m, d) == Theme::Easter; }
+extern "C" int sim_art(const uint8_t* d, size_t n) { return render_art(d, n); }

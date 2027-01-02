@@ -1188,6 +1188,62 @@ ClimateLook App::climate_look(const Dial& d) {
   return r;
 }
 
+// ---- the same in Easter colours
+static constexpr uint32_t INK = 0x3D2A55, FADED = 0x6F6480, ALARM = 0xB3261E;
+static uint32_t toward(uint32_t a, uint32_t b, int percent) {
+  uint32_t r = 0;
+  for (int s : {16, 8, 0}) r |= (uint32_t)((int)(a >> s & 255) + ((int)(b >> s & 255) - (int)(a >> s & 255)) * percent / 100) << s;
+  return r;
+}
+KeyLook App::dressed(int i) {
+  const Key& k = key_at(i);
+  KeyLook r = look(k, i);
+  if (!pastel() || (!overlay_.empty() && k.type == Key::Action)) return r;       // those keys show the colour they set
+  r.pastel = true;
+  const std::string d = domain(k.entity);
+  const Entity* e = k.entity.empty() ? nullptr : find(k.entity);
+  if ((k.type == Key::Entity || k.type == Key::Adjust) && k.entity != DECK_BRIGHTNESS && got_states_ && !usable(e)) {
+    r.bg = 0xEADFE6; r.fg = ALARM; r.icon_fg = 0xC9887F; r.muted = true;
+    return r;
+  }
+  r.fg = INK;
+  switch (k.type) {
+    case Key::Empty: r.bg = 0xEDE3F7; break;
+    case Key::Page:
+    case Key::Back: r.bg = 0xC9B2F5; r.icon_fg = 0x7C4FD0; break;
+    case Key::Adjust: r.bg = 0xFFD9B8; r.icon_fg = 0xE07A2E; break;
+    case Key::Action:
+      r.bg = k.color >= 0 ? toward(k.color, 0xFFD6E0, 78) : 0xFFC4D8;             // a hint of the colour that was picked
+      r.icon_fg = k.color >= 0 ? toward(k.color, 0xFF6F9C, 55) : 0xDB4F85;
+      break;
+    case Key::Color:
+    case Key::White: r.bg = 0xF1E8FA; break;
+    case Key::Level: r.bg = 0xF1E8FA; r.icon_fg = INK; break;
+    case Key::Entity:
+      if (d == "sensor" || d == "climate") { r.bg = 0xBFE3FA; r.icon_fg = INK; }
+      else if (usable(e) && is_on(d, *e)) { r.lit = true; r.bg = k.color >= 0 ? toward(k.color, 0xFFF3C4, 55) : 0xFFC93C; r.icon_fg = 0xE8710A; }
+      else { r.bg = 0xB4DCC8; r.fg = 0x35594A; r.icon_fg = 0x5B9C80; r.muted = true; }
+  }
+  return r;
+}
+DialLook App::dressed_dial(int i) {
+  DialLook r = named(i);
+  if (!pastel()) return r;
+  static constexpr uint32_t bars[] = {0x8A55DB, 0xE0558E, 0xE5772A, 0x2FA36B};
+  const bool gone = r.fg == 0xE0705F, off = r.fg == 0xA8A8A8;
+  r.place = i;
+  r.bar = page().dials[i].channel >= 0 ? toward(r.fg, 0x000000, 15) : bars[i];
+  r.fg = gone ? ALARM : off ? FADED : INK;
+  return r;
+}
+ClimateLook App::dressed_climate(int i) {
+  ClimateLook r = climate_look(page().dials[i]);
+  if (!pastel()) return r;
+  r.place = i;
+  r.color = r.color == 0xFFA23E ? 0xB8430A : r.color == 0x6CC4FF ? 0x1F62B0 : r.color == 0x8FDC9A ? 0x1F7A4A : FADED;
+  return r;
+}
+
 // ---------------------------------------------------------------- time
 
 bool App::tick(uint32_t now) {
@@ -1298,6 +1354,7 @@ bool App::tick(uint32_t now) {
     for (int i = 0; i < 4; i++) if (running(page().dials[i])) dirty_ |= DIAL0 << i;
   }
 
+  if (theme() != dressed_in_) { dressed_in_ = theme(); redraw(); }
   std::string title, detail;
   if (!toast_.empty()) { title = toast_; detail = toast_detail_; }
   else if (!notice_.empty()) { title = notice_; detail = notice_detail_; }
@@ -1321,7 +1378,7 @@ bool App::tick(uint32_t now) {
       dirty_ &= ~(DIAL0 << i);
       const Dial& d = page().dials[i];
       const bool climate = domain(d.entity) == "climate" && usable(find(d.entity));
-      Jpeg j = climate ? render_climate(climate_look(d), on_dial(i)) : render_dial(named(i), on_dial(i));
+      Jpeg j = climate ? render_climate(dressed_climate(i), on_dial(i)) : render_dial(dressed_dial(i), on_dial(i));
       visit_bytes_ += j.size();
       out_.strip(i * 200, 200, std::move(j));
       return dirty_;
@@ -1329,7 +1386,7 @@ bool App::tick(uint32_t now) {
   for (int i = 0; i < model_->keys(); i++)
     if (dirty_ >> i & 1) {
       dirty_ &= ~(1ull << i);
-      Jpeg j = render_key(look(key_at(i), i), *model_, on_key(i));
+      Jpeg j = render_key(dressed(i), *model_, on_key(i));
       visit_bytes_ += j.size();
       out_.key(i, std::move(j));
       return dirty_;
@@ -1362,7 +1419,7 @@ bool App::tick_keys(uint32_t now, const std::string& title, const std::string& d
       if (cover) out_.key(i, render_message(message_, i, *model_));
       else if (toast && i == toast_key_) out_.key(i, render_message(fit_message(title, "", 1), 0, *model_, 0x6B1512));
       else {
-        Jpeg j = render_key(look(key_at(i), i), *model_, on_key(i));
+        Jpeg j = render_key(dressed(i), *model_, on_key(i));
         visit_bytes_ += j.size();
         out_.key(i, std::move(j));
       }

@@ -145,6 +145,12 @@ class App {
   void toast(const std::string& title, const std::string& detail, uint32_t ms);
   KeyLook look(const Key& k, int i);
   DialLook look(const Dial& d);
+  // The Easter colours, laid over the normal looks. Not on a light's own page, where colours mean something.
+  bool pastel() const { return theme() == Theme::Easter; }
+  KeyLook dressed(int i);
+  ClimateLook dressed_climate(int i);
+  DialLook dressed_dial(int i);
+  Theme dressed_in_ = Theme::None;
   DialLook named(int i);                      // the same, or the name of a mode that was just chosen
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now

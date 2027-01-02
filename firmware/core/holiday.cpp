@@ -5,8 +5,8 @@
 static constexpr float GAP = 44;                 // between two keys, in units of 120 to a key, so eggs fall behind the frame
 static constexpr float SPEED = 150;              // of the bunny, pixels a second
 static constexpr float REACH = 50;               // how far it has to go past the edge to be out of sight
-static constexpr uint32_t REST = 1800, HOP = 460;
-static constexpr float FALL = 190, EGG_R = 36;   // units a second, and from its middle to where it can't be seen
+static constexpr uint32_t REST = 2700, HOP = 900;
+static constexpr float FALL = 190, EGG_R = 42;   // units a second, and from its middle to where it can't be seen
 
 bool parse_theme(const std::string& s, Theme& out) {
   if (s.empty() || s == "none") out = Theme::None;
@@ -54,7 +54,7 @@ void Visit::start(Kind k, const proto::Model& m, uint32_t now, Random& r) {
       int col = r(0, m.cols - 1);
       if (col == last) col = (col + 1) % m.cols;
       last = col;
-      drops_.push_back({at, col * (120 + GAP) + r(35, 85), r(0, 62) / 10.f, ((int)r(0, 24) - 12) / 10.f, (int)r(0, EGG_STYLES - 1)});
+      drops_.push_back({at, col * (120 + GAP) + r(35, 85), r(0, 62) / 10.f, (int)r(0, EGG_STYLES - 1)});
       at += r(600, 1000);
     }
   }
@@ -62,7 +62,10 @@ void Visit::start(Kind k, const proto::Model& m, uint32_t now, Random& r) {
 Visit::Place Visit::bunny(uint32_t now) const {
   const float start = left_ ? 800 + REACH : -REACH, way = left_ ? -1 : 1;
   const uint32_t t = now - at_, there = std::abs(rest_ - start) / SPEED * 1000;
-  if (t >= there && t < there + REST) return {rest_, (t - there) / 300 % 4 == 2 ? -2.f : -1.f};   // flicks its ears
+  if (t >= there && t < there + REST) {
+    static constexpr float wave[] = {-1, -2, -1, -2, -1, -3, -1, -2, -1};      // 300 ms each
+    return {rest_, wave[(t - there) * std::size(wave) / REST]};
+  }
   const uint32_t run = t < there ? t : t - REST;
   return {start + way * run * SPEED / 1000, run % HOP / (float)HOP};
 }
@@ -80,7 +83,7 @@ Sprites Visit::on_key(int key, uint32_t now) const {
     const int32_t t = now - d.at;
     if (t < 0) continue;
     const float x = d.x - left, y = t * FALL / 1000 - EGG_R - top;
-    if (x > -EGG_R && x < 120 + EGG_R && y > -EGG_R && y < 120 + EGG_R) v.push_back({Sprite::Egg, x, y, d.turn + d.spin * t / 1000, d.style});
+    if (x > -EGG_R && x < 120 + EGG_R && y > -EGG_R && y < 120 + EGG_R) v.push_back({Sprite::Egg, x, y, 0.5f * std::sin(d.turn + t / 450.f), d.style});
   }
   return v;
 }
@@ -89,7 +92,7 @@ Sprites Visit::on_dial(int dial, uint32_t now) const {
   const Place p = bunny(now);
   const float x = p.x - dial * 200;
   if (x < -REACH || x > 200 + REACH) return {};
-  return {{Sprite::Bunny, x, 96, p.hop, left_}};
+  return {{Sprite::Bunny, x, 97, p.hop, left_}};
 }
 bool Visit::hit(int x, uint32_t now) const { return kind_ == Bunny && std::abs(bunny(now).x - x) < 55; }
 

@@ -7,6 +7,7 @@ lib=C.CDLL(os.path.join(HERE,'out/deck.so'))
 CB=C.CFUNCTYPE(None,C.c_int,C.c_int,C.c_int,C.POINTER(C.c_uint8),C.c_size_t)
 lib.sim_layout.restype=lib.sim_status.restype=C.c_char_p
 def rd(f): return open(A+f,'rb').read()
+ART=rd('easter.bin')
 R,M,I=rd('roboto.ttf'),rd('mdi.ttf'),rd('icons.txt')
 class Deck:
     def __init__(s,layout,token='x'):
@@ -20,7 +21,7 @@ class Deck:
             elif k==2: s.strip.paste(Image.open(io.BytesIO(d)).convert('RGB'),(a,0)); s.jp['s']=d
             elif k==3: s.bright.append(a)
             else: s.logs.append(d.decode())
-        s.cb=CB(cb); assert lib.sim_init(R,M,I,len(I),s.cb,token.encode()); s.layout(layout)
+        s.cb=CB(cb); assert lib.sim_art(ART,len(ART)); assert lib.sim_init(R,M,I,len(I),s.cb,token.encode()); s.layout(layout)
     def layout(s,l):
         e=lib.sim_layout(json.dumps(l).encode()).decode(); assert not e,e
     def text(s,m): m=m if isinstance(m,bytes) else (m if isinstance(m,str) else json.dumps(m)).encode(); lib.sim_text(m,len(m))

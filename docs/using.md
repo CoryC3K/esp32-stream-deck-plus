@@ -65,13 +65,19 @@ Any key or dial stops the show, and the lamps go back to how they were.
 
 ## Holiday themes
 
-In the editor, open **Settings** and choose a **Holiday theme**. Easter is the first one: now and then a bunny hops across the touch strip, or
-painted eggs fall over the keys.
+In the editor, open **Settings** and choose a **Holiday theme**. Easter is the first one. It changes the whole deck:
+
+- **Pastel keys.** Yellow with daisies and a glowing icon is on, pale green with a faded icon is off, purple opens a page, and red text still means a device is missing.
+- **Its own icons**, such as flower lamps, a sofa with bunny ears and carrot arrows. Icons without an Easter version sit on a cream egg. Your layout isn't
+  changed, so the normal icons are back when the theme ends. The editor keeps showing the normal ones.
+- **Visitors.** Now and then a bunny skips across the touch strip, or painted eggs fall over the keys.
+
+The color presets on a light's own page keep their real colors.
 
 - **Holidays, when they are near** follows the date in Home Assistant. Easter runs from two weeks before until Easter Monday.
-- **Easter, all the time** starts right away. After you save, the bunny comes within seconds and the eggs follow. Later they come every 6 to 18 minutes.
+- **Easter, all the time** starts right away. After you save, the colors change at once, the bunny comes within seconds and the eggs follow. Later they come every 6 to 18 minutes.
 - **They stay out of the way.** The first touch clears them and does what it always does. They don't come while the screen is off or a message is showing.
-- Decks without a touch strip get the eggs only. The Mini and the first Stream Deck get neither, as their pictures take too long to send.
+- Decks without a touch strip get the colors, icons and eggs. The Mini and the first Stream Deck get no eggs either, as their pictures take too long to send.
 
 ### Secret egg hunt
 

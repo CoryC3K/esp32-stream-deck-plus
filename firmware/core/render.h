@@ -10,6 +10,7 @@ using Jpeg = std::vector<uint8_t>;   // for the older decks it holds a BMP
 struct KeyLook {
   std::string label, icon, value;  // value replaces the icon (sensors)
   uint32_t bg = 0, fg = 0, icon_fg = 0;
+  bool pastel = false, lit = false, muted = false;   // in the Easter theme, and then: it is on, or it is off or gone
 };
 struct DialLook {
   std::string label, value;
@@ -19,6 +20,8 @@ struct DialLook {
   int hue = -1;                    // marker on the rainbow, 0-359, -1 = none
   bool whites = false;             // the bar goes from warm to cool white
   int white_at = -1;               // marker on it, 0-100, -1 = none
+  int place = -1;                  // which dial, for the Easter background, -1 = black
+  uint32_t bar = 0;                // its colour on that background
 };
 uint32_t hue_rgb(int hue);         // full, bright colour
 uint32_t white_rgb(int percent);   // 0 = warm, 100 = cool
@@ -30,6 +33,7 @@ struct ClimateLook {
   int flow = 0;                    // 1 = heating, -1 = cooling, 0 = still
   uint32_t color = 0;
   unsigned frame = 0;              // moves the embers or the snow
+  int place = -1;                  // as above
 };
 
 // One fact on the info screen: a caption with its value below.
@@ -47,6 +51,7 @@ struct BootStep {
 
 // Fonts must stay in memory. icons is the sorted "name HEX\n" table.
 bool has_icon(const std::string& name);
+bool render_art(const uint8_t* packed, size_t len);   // assets/easter.bin, must stay in memory
 bool render_init(const uint8_t* text_ttf, const uint8_t* icon_ttf, const char* icons, size_t icons_len);
 // Sprites go on top of everything else.
 Jpeg render_key(const KeyLook&, const proto::Model&, const Sprites& = {});

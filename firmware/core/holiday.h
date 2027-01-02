@@ -9,7 +9,7 @@
 struct Sprite {
   enum Kind : uint8_t { Bunny, Egg } kind;
   float x, y;                        // middle of an egg, the ground below the middle of a bunny
-  float pose = 0;                    // Egg: turned by this many radians. Bunny: 0 to 1 through a hop, -1 = sitting, -2 = sitting, ears down
+  float pose = 0;                    // Egg: turned by this many radians. Bunny: 0 to 1 through two steps, -1 and -2 = waving, -3 = eyes shut
   int style = 0;                     // Egg: which of the patterns. Bunny: 1 = looks left
   float size = 1;
   bool operator==(const Sprite&) const = default;
@@ -43,7 +43,7 @@ class Visit {
   Sprites on_dial(int dial, uint32_t now) const;
   bool hit(int x, uint32_t now) const;                      // is the bunny here on the strip?
  private:
-  struct Drop { uint32_t at; float x, turn, spin; int style; };
+  struct Drop { uint32_t at; float x, turn; int style; };
   struct Place { float x, hop; };
   Place bunny(uint32_t now) const;
   Kind kind_ = None;
