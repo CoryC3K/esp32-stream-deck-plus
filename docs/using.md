@@ -65,6 +65,8 @@ Any key or dial stops the show, and the lamps go back to how they were.
 
 ## Holiday themes
 
+<img src="images/easter.webp" width="600" alt="The demo home in the Easter theme">
+
 In the editor, open **Settings** and choose a **Holiday theme**. Easter is the first one. It changes the whole deck:
 
 - **Pastel keys.** Yellow with daisies and a glowing icon is on, pale green with a faded icon is off, purple opens a page, and red text still means a device is missing.
