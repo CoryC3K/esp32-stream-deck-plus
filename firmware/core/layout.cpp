@@ -69,11 +69,13 @@ std::string parse_layout(const char* json, Layout& out) {
   l.idle_brightness = num(r, "idle_brightness", 0, 0, 100);
   l.wifi_save = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(r, "wifi_save"));
   std::string err;
+  if (!parse_theme(str(r, "theme"), l.theme)) err = "There is no theme \"" + str(r, "theme") + "\".";
   if (const cJSON* s = cJSON_GetObjectItemCaseSensitive(r, "shows")) {
     l.shows.given = true;
     l.shows.hold = num(s, "hold", 0, 0, proto::MAX_KEYS) - 1;       // counted from 1, like in the editor
     l.shows.colors = num(s, "colors", 0, 0, proto::MAX_KEYS) - 1;
     l.shows.storm = num(s, "storm", 0, 0, proto::MAX_KEYS) - 1;
+    l.shows.eggs = num(s, "eggs", 0, 0, proto::MAX_KEYS) - 1;
     for (auto [name, list] : {std::pair{"lights", &l.shows.lights}, {"groups", &l.shows.groups}}) {
       const cJSON* t;
       cJSON_ArrayForEach(t, cJSON_GetObjectItemCaseSensitive(s, name)) {
@@ -103,8 +105,9 @@ std::string parse_layout(const char* json, Layout& out) {
       p.dials[i] = {str(d, "entity"), str(d, "label"), num(d, "step", 3, 1, 25)};
       p.dials[i].temp = str(d, "mode") == "white" && p.dials[i].entity.rfind("light.", 0) == 0;
       p.dials[i].hue = str(d, "mode") == "color" && p.dials[i].entity.rfind("light.", 0) == 0;
-      if (!p.dials[i].entity.empty() && !dotted(p.dials[i].entity))
-        err = "Page " + p.name + ", dial " + std::to_string(i + 1) + ": \"" + p.dials[i].entity + "\" is not an entity ID.";
+      p.dials[i].push = str(d, "push");
+      for (const std::string& id : {p.dials[i].entity, p.dials[i].push})
+        if (!id.empty() && !dotted(id)) err = "Page " + p.name + ", dial " + std::to_string(i + 1) + ": \"" + id + "\" is not an entity ID.";
     }
     if (!err.empty()) break;
   }
@@ -139,7 +142,8 @@ std::vector<std::string> layout_entities(const Layout& l) {
   std::vector<std::string> v;
   for (auto& p : l.pages) {
     for (auto& k : p.keys) if (k.type == Key::Entity || (k.type == Key::Adjust && k.entity != DECK_BRIGHTNESS)) v.push_back(k.entity);
-    for (auto& d : p.dials) if (!d.entity.empty() && d.entity != DECK_BRIGHTNESS) v.push_back(d.entity);
+    for (auto& d : p.dials)
+      for (const std::string& id : {d.entity, d.push}) if (!id.empty() && id != DECK_BRIGHTNESS) v.push_back(id);
   }
   if (l.shows.hold >= 0) {
     v.insert(v.end(), l.shows.lights.begin(), l.shows.lights.end());

@@ -9,6 +9,7 @@ then `bash firmware/build.sh`. It also fills `docs/`, which is the installer pag
 |---|---|
 | `firmware/core` | Deck logic and drawing. Knows nothing about the ESP32. |
 | `firmware/main` | USB, Wi-Fi, Home Assistant connection and web server |
+| `firmware/assets/art` | Draws the Easter pictures and packs them into `easter.bin`. Only needed to change them. |
 | `firmware/web` | The layout editor |
 | `firmware/default_layout.json` | What a new deck starts with |
 | `firmware/tests` | Tests that run on a PC |

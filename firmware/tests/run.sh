@@ -13,3 +13,4 @@ python3 test_models.py
 python3 test_fill.py
 python3 test_info.py
 python3 test_native.py
+python3 test_holiday.py

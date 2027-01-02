@@ -25,6 +25,7 @@
 static const char* TAG = "main";
 extern const uint8_t mdi_ttf[] asm("_binary_mdi_ttf_start"), roboto_ttf[] asm("_binary_roboto_ttf_start");
 extern const char icons_start[] asm("_binary_icons_txt_start"), icons_end[] asm("_binary_icons_txt_end");
+extern const uint8_t easter_start[] asm("_binary_easter_bin_start"), easter_end[] asm("_binary_easter_bin_end");
 extern const char default_layout[] asm("_binary_default_layout_json_start");
 
 struct Msg {
@@ -231,6 +232,7 @@ extern "C" void app_main() {
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
   if (!render_init(roboto_ttf, mdi_ttf, icons_start, icons_end - icons_start)) ESP_LOGE(TAG, "fonts are damaged");
+  if (!render_art(easter_start, easter_end - easter_start)) ESP_LOGE(TAG, "the theme's pictures are damaged");
 
   queue = xQueueCreate(64, sizeof(Msg*));
   App::Out out;

@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include "holiday.h"
 #include "layout.h"
 #include "proto.h"
 #include "render.h"
@@ -67,7 +68,7 @@ class App {
   void set_notice(const std::string& title, const std::string& detail);  // "" = none
   void set_link(Link l) { link_ = std::move(l); }                         // for the boot screen
   void ha_disconnected();
-  void ha_restart() { ha_ = Ha::Offline; offline_since_ = 0; id_ = sub_ = sub_members_ = 0; suggest_.lost(); }  // new address or token
+  void ha_restart() { ha_ = Ha::Offline; offline_since_ = 0; id_ = sub_ = sub_members_ = date_sub_ = 0; suggest_.lost(); }  // new address or token
   void ha_text(const char* json, size_t len);
   void input(const proto::Event& e, uint32_t now);
   int brightness() const { return brightness_; }   // of the deck, while it is in use
@@ -99,7 +100,18 @@ class App {
   void subscribe_members();
   void note_look(const std::string& id);
   bool show_page() const { return page_ == 0 && overlay_.empty() && layout_.shows.hold >= 0; }
-  void start_show(bool storm);
+  void start_show(LightShow::Kind kind);
+  // Holiday themes. Anything that matters on the deck comes first: a visitor leaves at the first touch.
+  Theme theme() const { return layout_.theme == Theme::Auto ? season_ : layout_.theme; }
+  void subscribe_date();
+  void date_changed(const std::string& date);
+  void plan_visit(uint32_t now);
+  void end_visit();
+  bool draw_visit(uint32_t now);              // true if there is more to draw
+  void start_hunt(uint32_t now);
+  bool draw_hunt(uint32_t now);
+  Sprites on_key(int i) { return visit_.kind() == Visit::Eggs ? shown_[i] : Sprites(); }
+  Sprites on_dial(int i) { return visit_.kind() == Visit::Bunny ? shown_[i] : Sprites(); }
   void apply(const std::string& id, const cJSON* attrs, bool full);
   void entity_changed(const std::string& id);
   void redraw();
@@ -124,7 +136,8 @@ class App {
   bool hue_caught_up(const std::string& id, const Turn& t, uint32_t now);
   bool can_cycle(const Dial& d);              // a light that can do more than dim
   void cycle(int i);                          // brightness, whites, rainbow
-  void push(const std::string& id);           // a short push on a dial
+  void push(const Dial& d);                   // a short push on a dial
+  void push(const std::string& id);
   void mix_turn(int channel, int clicks, uint32_t now);
   void mix_send();
   void mix_drop() { mixed_ = mix_dirty_ = false; }
@@ -132,6 +145,12 @@ class App {
   void toast(const std::string& title, const std::string& detail, uint32_t ms);
   KeyLook look(const Key& k, int i);
   DialLook look(const Dial& d);
+  // The Easter colours, laid over the normal looks. Not on a light's own page, where colours mean something.
+  bool pastel() const { return theme() == Theme::Easter; }
+  KeyLook dressed(int i);
+  ClimateLook dressed_climate(int i);
+  DialLook dressed_dial(int i);
+  Theme dressed_in_ = Theme::None;
   DialLook named(int i);                      // the same, or the name of a mode that was just chosen
   ClimateLook climate_look(const Dial& d);
   bool running(const Dial& d);                // a thermostat that is heating or cooling right now
@@ -169,6 +188,19 @@ class App {
   int sub_members_ = 0;                       // second subscription, for lamps inside the show's groups
   std::map<std::string, std::string> looks_;  // last colour of each lamp, which is not reported while it is off
   LightShow show_;
+  int date_sub_ = 0;                          // third subscription, for today's date
+  Theme season_ = Theme::None;                // the holiday that is near, as far as known
+  Visit visit_;
+  Random rnd_;
+  int visits_ = 0;                            // since the theme was chosen
+  uint32_t visit_at_ = 0;                     // when the next one may come
+  uint32_t visit_frame_ = 0;                  // when its last picture was drawn
+  size_t visit_bytes_ = 0;                    // how large that was
+  Sprites shown_[proto::MAX_KEYS];            // by key or dial
+  EggHunt hunt_;
+  std::vector<EggHunt::Look> hunt_shown_;
+  int basket_shown_ = -1;
+  uint32_t hunt_at_ = 0, hunt_over_ = 0;     // hunt_over_: when one was played to the end, 0 = a while ago
   Suggester suggest_;
   Link link_;
   bool booting_ = true;                       // until the lights' states are known for the first time

@@ -84,6 +84,7 @@ const el=(t,p={},...c)=>{const e=document.createElement(t);for(const[k,v]of Obje
 const api=async(path,o={})=>{const r=await fetch("/api/"+path,{...o,headers:{"X-Deck":"1"}});if(!r.ok)throw Error(await r.text()||"The deck did not answer.");return r};
 const DOMAINS={light:"lightbulb",switch:"toggle-switch-outline",cover:"garage",scene:"palette",script:"script-text-outline",button:"gesture-tap-button",input_button:"gesture-tap-button",fan:"fan",media_player:"speaker",lock:"lock",climate:"thermostat",vacuum:"robot-vacuum",sensor:"",binary_sensor:"eye",automation:"robot"};
 const DIALS=["light","media_player","fan","cover","climate"];
+const PUSH=["light","media_player","fan","switch","input_boolean","scene","script","button","input_button"];   // nothing a bump should not touch
 let S={},rev,L=null,saved="",page=0,sel=null,shape="",ents=null,entErr="",icons=[],code=new Map,view="deck",timer;
 const M=()=>S.app?.model||{name:"Stream Deck +",cols:4,rows:2,dials:4,touch:0},KEYS=()=>M().cols*M().rows;
 const dom=id=>id.split(".")[0],glyph=n=>code.has(n)?String.fromCodePoint(code.get(n)):"";
@@ -168,10 +169,10 @@ function paint(){
     b.replaceChildren(...(l.empty?[]:[l.value!=null?el("b",{},l.value):l.icon?el("i",{},glyph(l.icon)):null,l.label?el("span",{},l.label):null].filter(Boolean)))});
   if(M().dials)p.dials.forEach((d,i)=>{const b=$("#dials").children[i];b.className="dial"+(sel?.t==="dial"&&sel.i===i?" sel":"");b.ariaLabel="Dial "+(i+1);
     b.textContent=d?(d.label||(ent(d.entity)||[])[1]||(d.entity==="deck.brightness"?"Deck":d.entity)):"+";b.style.color=d?(missing(d.entity)?"#ff8a78":"#e6e6e6"):"#4b5057"});
-  const bad=[];L.pages.forEach((p,pi)=>{const chk=(x,t,i)=>{if(x?.entity&&missing(x.entity))bad.push({pi,t,i,x})};p.keys.slice(0,KEYS()).forEach((k,i)=>chk(k,"key",i));if(M().dials)p.dials.forEach((d,i)=>chk(d,"dial",i))});
+  const bad=[];L.pages.forEach((p,pi)=>{const chk=(x,t,i)=>{if(x?.entity&&missing(x.entity)||x?.push&&missing(x.push))bad.push({pi,t,i,x})};p.keys.slice(0,KEYS()).forEach((k,i)=>chk(k,"key",i));if(M().dials)p.dials.forEach((d,i)=>chk(d,"dial",i))});
   const w=$("#warn");w.hidden=!bad.length;if(bad.length&&w.dataset.n!==JSON.stringify(bad)){w.dataset.n=JSON.stringify(bad);
     w.replaceChildren(el("h2",{},"Not found in Home Assistant"),el("p",{className:"hint"},"These were renamed or removed there. Pick each one to choose its replacement."),
-    el("div",{className:"chips"},...bad.map(b=>el("button",{onclick:()=>{page=b.pi;sel={t:b.t,i:b.i};show()}},L.pages[b.pi].name+": "+(b.x.label||b.x.entity)))))}
+    el("div",{className:"chips"},...bad.map(b=>el("button",{onclick:()=>{page=b.pi;sel={t:b.t,i:b.i};show()}},L.pages[b.pi].name+": "+(b.x.label||b.x.entity)+(b.x.push&&missing(b.x.push)&&!missing(b.x.entity)?" (push)":"")))))}
 }
 function deckView(){
   const p=L.pages[page],tabs=el("div",{id:"tabs",role:"tablist"},...L.pages.map((p,i)=>el("button",{role:"tab",ariaSelected:String(i===page),onclick:()=>{page=i;sel=null;show()}},p.name||p.id)),
@@ -230,12 +231,19 @@ function keyPanel(){
   if(k.type!=="page"){const h=el("input",{type:"checkbox",checked:!!k.hold});h.onchange=()=>{k.hold=h.checked;changed()};out.append(el("label",{className:"check"},h,"Only works when held, to prevent accidents"))}
   return out}
 function dialPanel(){
-  const p=L.pages[page],d=p.dials[sel.i],out=el("div",{className:"panel"},el("h2",{},"Dial "+(sel.i+1)),picker(d?.entity,x=>DIALS.includes(x)||x==="deck",e=>{p.dials[sel.i]={entity:e[0],label:e[0]==="deck.brightness"?"Deck":e[1],step:d?.step||3,...(d?.mode&&dom(e[0])==="light"?{mode:d.mode}:{})};show()},[["deck.brightness","Deck brightness","","This deck"]]));
+  const p=L.pages[page],d=p.dials[sel.i],out=el("div",{className:"panel"},el("h2",{},"Dial "+(sel.i+1)),picker(d?.entity,x=>DIALS.includes(x)||x==="deck",e=>{p.dials[sel.i]={entity:e[0],label:e[0]==="deck.brightness"?"Deck":e[1],step:d?.step||3,...(d?.mode&&dom(e[0])==="light"?{mode:d.mode}:{}),...(d?.push!=null?{push:d.push}:{})};show()},[["deck.brightness","Deck brightness","","This deck"]]));
   const hue=d?.mode==="color",white=d?.mode==="white",unit=v=>white?v*50+" K per click":hue?v*2+"° per click":v+"% per click";
   if(d&&dom(d.entity)==="light"){const m=el("select",{},el("option",{value:""},"Brightness"),el("option",{value:"color"},"Color (rainbow)"),el("option",{value:"white"},"Color temperature (warm to cool)"));m.value=d.mode||"";m.onchange=()=>{if(m.value)d.mode=m.value;else delete d.mode;show()};out.append(el("label",{},"Turning changes (at startup)",m),el("p",{className:"hint"},"Hold the dial on the deck to switch between brightness, color temperature and color. Lights without colors only dim."))}
   if(d){const r=el("input",{type:"range",min:1,max:10,value:d.step||3}),t=el("span",{},unit(d.step||3));r.oninput=()=>{d.step=+r.value;t.textContent=unit(+r.value);changed()};
-    out.append(text("Label",d.label,v=>d.label=v,{maxLength:40}),dom(d.entity)==="climate"?"":el("label",{},"Speed: ",t,r),el("div",{className:"row"},el("button",{onclick:()=>{p.dials[sel.i]=null;show()}},"Clear this dial")))}
-  out.append(el("p",{className:"hint"},d&&dom(d.entity)==="climate"?"Turn to set the temperature. It is sent when you stop turning. Pushing does nothing, so a bump can't switch the heat off.":white?"Turn left for warmer, right for cooler white. Push for on or off. Turning also switches the light on. Tapping the strip above it turns the light off, holding the strip sets full brightness.":hue?"Turn to go around the rainbow, push for on or off. Turning also switches the light on. Needs a color light. Tapping the strip above it turns the light off, holding the strip sets full brightness.":"Turn to dim, push for on or off. Tapping the strip above it turns the light off, holding the strip sets full brightness."));return out}
+    out.append(text("Label",d.label,v=>d.label=v,{maxLength:40}),dom(d.entity)==="climate"?"":el("label",{},"Speed: ",t,r));
+    const w=el("select",{},el("option",{value:""},"The same device"),el("option",{value:"other"},"Another device"));w.value=d.push!=null?"other":"";w.onchange=()=>{if(w.value)d.push="";else delete d.push;show()};
+    out.append(el("label",{},"Pushing controls",w));
+    if(d.push!=null)out.append(picker(d.push,x=>PUSH.includes(x),e=>{d.push=e[0];show()}));
+    out.append(el("div",{className:"row"},el("button",{onclick:()=>{p.dials[sel.i]=null;show()}},"Clear this dial")))}
+  const k=d?dom(d.entity):"light",pk=d?.push?dom(d.push):k,light=k==="light",
+    turn=k==="climate"?"Turn to set the temperature. It is sent when you stop turning.":k==="media_player"?"Turn for the volume.":k==="fan"?"Turn for the speed.":k==="cover"?"Turn to open or close it part of the way.":k==="deck"?"Turn to dim the deck.":white?"Turn left for warmer, right for cooler white. Turning also switches the light on.":hue?"Turn to go around the rainbow. Turning also switches the light on. Needs a color light.":"Turn to dim.",
+    push=!d?.push&&k==="climate"?"Pushing does nothing, so a bump can't switch the heat off.":!d?.push&&k==="deck"?"Pushing does nothing.":!d?.push&&k==="cover"?"Push to stop it.":pk==="media_player"?"Push to play or pause.":pk==="scene"||pk==="script"?"Push to run it.":pk==="button"||pk==="input_button"?"Push to press it.":"Push for on or off.";
+  out.append(el("p",{className:"hint"},turn+" "+push+(light?" Tapping the strip above it turns the light off, holding the strip sets full brightness.":"")+(k==="media_player"&&!d.push?" If the volume and play or pause belong to two devices in Home Assistant, choose Another device above.":"")));return out}
 function filledPanel(){
   return el("div",{className:"panel"},el("h2",{},"Some of your lights to start with"),el("p",{className:"hint"},"The deck picked these from Home Assistant. Click any of them to change it."),
     el("div",{className:"row"},el("button",{onclick:()=>{for(const p of L.pages){p.keys=p.keys.map(k=>k?.type==="entity"?null:k);p.dials=p.dials.map(d=>d&&dom(d.entity)==="light"?null:d)}sel=null;show();say("Removed. Save to deck to keep it that way.")}},"Start with empty keys")))}
@@ -247,6 +255,15 @@ function pagePanel(){
     el("p",{className:"hint"},"The first page is the one shown at startup."))}
 
 // ---- settings
+function themePanel(){
+  const t=el("select",{},el("option",{value:""},"None"),el("option",{value:"auto"},"Holidays, when they are near"),el("option",{value:"easter"},"Easter, all the time"));
+  t.value=L.theme||"";t.onchange=()=>{if(t.value)L.theme=t.value;else delete L.theme;changed()};
+  const p=L.pages[0],names=p.keys.slice(0,KEYS()).map((k,i)=>"Key "+(i+1)+(k?": "+(lookKey(k).label||k.type):"")),s=()=>L.shows||{};
+  const key=(label,k,none)=>{const e=el("select",{},el("option",{value:0},none),...names.map((n,i)=>el("option",{value:i+1},n)));e.value=s()[k]||0;
+    e.onchange=()=>{L.shows={...s(),[k]:+e.value};hint();changed()};return el("label",{},label,e)};
+  const h=el("p",{className:"hint"}),hint=()=>{const{hold:a,eggs:b}=s();h.textContent=a&&b&&a===b?"Pick two different keys.":b&&[s().colors,s().storm].includes(b)?"That key already starts a hidden light show. Pick another one.":a&&b?"On the first page, hold the first key and press the second. It works all year.":"A small game: catch the eggs before they hide. Pick two keys on the first page to start it with."};hint();
+  return el("div",{className:"panel"},el("h2",{},"Holiday theme"),el("label",{},"Theme",t),el("p",{className:"hint"},"Easter turns the whole deck pastel, with its own icons. "+(M().dials?"A bunny skips across the touch strip and eggs fall over the keys":"Eggs fall over the keys")+", a few times an hour. They are gone as soon as you touch the deck."+(M().dials?" Tap the bunny to start the egg hunt.":"")+" Holidays follow the date in Home Assistant: for Easter, from two weeks before until Easter Monday."),
+    key("Secret egg hunt: hold","hold","Off"),key("and press","eggs","Off"),h)}
 function settingsView(){
   const num=(label,k,min,max,unit)=>{const v=el("span"),r=el("input",{type:"range",min,max,value:L[k]??0}),f=()=>v.textContent=unit(+r.value);f();r.oninput=()=>{L[k]=+r.value;f();changed()};return el("label",{},label+": ",v,r)};
   const ps=el("input",{type:"checkbox",checked:!!L.wifi_save});ps.onchange=()=>{L.wifi_save=ps.checked;changed()};
@@ -258,6 +275,7 @@ function settingsView(){
   $("#main").replaceChildren(el("div",{},el("div",{className:"row",style:"margin:0 0 14px"},el("button",{onclick:()=>{view="deck";show()}},"Back to the deck")),
     el("div",{className:"panel"},el("h2",{},"Screen and power"),num("Brightness","brightness",5,100,v=>v+"%"),num("Dim when unused for","idle_minutes",0,120,v=>v?v+" min":"never"),num("Dimmed brightness","idle_brightness",0,50,v=>v?v+"%":"off"),
       el("p",{className:"hint"},"When the screen is off, the first touch only wakes it."),el("label",{className:"check"},ps,"Save Wi-Fi power (a little slower, for battery use)")),
+    themePanel(),
     haForm(),
     el("div",{className:"panel"},el("h2",{},"Layout file"),el("p",{className:"hint"},"Keep a copy before big changes."),el("div",{className:"row"},el("button",{onclick:()=>{const a=el("a",{href:URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:"application/json"})),download:"streamdeck-layout.json"});a.click()}},"Download"),el("button",{onclick:()=>imp.click()},"Load a file"),imp)),
     el("div",{className:"panel"},el("h2",{},"Firmware"),el("p",{className:"hint"},"Version "+S.version+" at "+S.ip+", signal "+S.rssi+" dBm. "+S.deck_text+"."),file,el("div",{className:"row"},up)),

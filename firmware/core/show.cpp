@@ -2,7 +2,7 @@
 #include <algorithm>
 
 struct Hs { int hue, sat; };
-static constexpr int BEATS = 20, STRIKES = 7;
+static constexpr int BEATS = 20, STRIKES = 7, SOFT_BEATS = 8;
 static constexpr Hs LAMP{28, 75}, BLUE{240, 100}, LIGHTNING{220, 12}, RED{0, 100};
 
 static std::string light(Hs c, int brightness, int fade_ms) {
@@ -19,10 +19,10 @@ uint32_t LightShow::rnd(uint32_t lo, uint32_t hi) {      // xorshift, seeded by 
   return lo + seed_ % (hi - lo + 1);
 }
 
-void LightShow::start(bool storm_show, std::map<std::string, Before> lamps, uint32_t now) {
+void LightShow::start(Kind kind, std::map<std::string, Before> lamps, uint32_t now) {
   if (running() || unfinished() || lamps.empty()) return;
   before_ = std::move(lamps);
-  storm_ = storm_show;
+  storm_ = kind == Kind::Storm;
   putting_back_ = false;
   seen_on_.clear();
   calls_.clear();
@@ -32,6 +32,7 @@ void LightShow::start(bool storm_show, std::map<std::string, Before> lamps, uint
   due_ = now;
   fresh_ = true;
   if (storm_) storm(all);
+  else if (kind == Kind::Pastel) pastel(all);
   else colors(all);
 }
 
@@ -44,6 +45,15 @@ void LightShow::colors(const Lamps& all) {
       hue[i] = (hue[i] + rnd(75, 285)) % 360;
       steps_.push_back({Step::On, {all[i]}, light({hue[i], 100}, 0, 400), i + 1 == all.size() ? 1000u : 0u, 0, true});
     }
+}
+
+// Easter colours that flow into each other. Nothing flashes.
+void LightShow::pastel(const Lamps& all) {
+  static constexpr Hs soft[] = {{335, 45}, {48, 60}, {135, 45}, {195, 50}, {268, 45}};
+  const int from = rnd(0, 4);
+  for (int b = 0; b < SOFT_BEATS; b++)
+    for (size_t i = 0; i < all.size(); i++)
+      steps_.push_back({Step::On, {all[i]}, light(soft[(from + b + i) % 5], 190, 1800), i + 1 == all.size() ? 2500u : 0u, 0, true});
 }
 
 // Lamps fail one by one until it is dark, lightning strikes, then everything rises to red.

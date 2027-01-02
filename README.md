@@ -17,6 +17,12 @@ It boots in seconds and runs from almost any USB-C phone charger, plugged into t
 
 ## New
 
+- **An Easter theme.** Pastel keys with their own icons, a bunny on the touch strip, falling eggs and a secret egg hunt. Turn it on under **Settings**,
+  all the time or only when Easter is near. See [Holiday themes](docs/using.md#holiday-themes).
+
+  <img src="docs/images/easter.webp" width="600" alt="The demo home in the Easter theme: pastel keys with flower lamps and eggs, a bunny crossing the touch strip, falling eggs, then the egg hunt">
+
+- **A dial's push can control another device** than turning it does, and a light's color page now has a dial for color temperature.
 - **Home Assistant finds the deck by itself.** Add it with two clicks, without an add-on, HACS or YAML. See [The deck in Home Assistant](docs/home-assistant.md).
 - **More Stream Decks, and testers wanted.** There is now support for the MK.2, V2, XL, Neo, Mini and the first Stream Deck, but it has hardly run on
   real ones, because I only have a Stream Deck +. Do you have one? Please try it and [tell me how it went](https://github.com/CoryC3K/esp32-stream-deck-plus/issues/new?title=Tested%20on%3A%20&body=%2A%2AWhich%20Stream%20Deck%3F%2A%2A%20%28model%2C%20and%20the%20USB%20ID%20from%20the%20log%20if%20you%20have%20it%29%0A%0A%2A%2AWhat%20works%3F%2A%2A%20%28pictures%2C%20right%20way%20up%2C%20every%20key%20does%20its%20own%20thing%2C%20brightness%2C%20unplugging%20and%20plugging%20back%20in%29%0A%0A%2A%2AWhat%20doesn%27t%3F%2A%2A%0A%0A%2A%2ALines%20from%20Settings%2C%20Log%20that%20start%20with%20%60deck%60%3A%2A%2A%20%28remove%20your%20network%20name%20and%20addresses%20first%29%0A). See [Supported decks](docs/supported-decks.md).
@@ -52,7 +58,7 @@ It takes about 15 minutes. [Setup](docs/setup.md) has every step in detail, with
 |---|---|
 | [Setup](docs/setup.md) | The board, soldering, Wi-Fi, the access token, finding the deck's address, two decks |
 | [Programming the keys and dials](docs/editing.md) | The editor in your browser, step by step, with pictures |
-| [Using the deck](docs/using.md) | Keys, dials, decks with keys only, light shows |
+| [Using the deck](docs/using.md) | Keys, dials, decks with keys only, holiday themes, light shows |
 | [The deck in Home Assistant](docs/home-assistant.md) | Discovery, controls for automations, the key editor in the menu, privacy and security |
 | [Supported decks](docs/supported-decks.md) | Which models work, and what has been tested |
 | [Updating and troubleshooting](docs/troubleshooting.md) | New versions, and what to do if something is wrong |
